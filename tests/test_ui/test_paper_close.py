@@ -7,6 +7,17 @@ from engine.journal import Journal
 from ui import data_access
 from ui.components import positions_matrix
 from tests.test_ui.test_data_access import _stub_market
+from tests.test_engine.approval_support import bound_approval
+
+
+def _filled_paper_order(tmp_path):
+    journal = Journal(tmp_path / "engine.db")
+    try:
+        executor = PaperExecutor(journal=journal, tick_provider=data_access._live_tick)
+        request = executor.prepare_order("EURUSD", "BUY", 0.1, 1.097, 1.106)
+        return executor.submit(request, bound_approval(journal, request, "close-test"))
+    finally:
+        journal.close()
 
 
 def _broker_spy(monkeypatch):
@@ -24,7 +35,7 @@ def test_paper_ticket_closes_and_journals(monkeypatch, tmp_path) -> None:
     _stub_market(monkeypatch, tmp_path)
     broker_calls = _broker_spy(monkeypatch)
 
-    filled = data_access.submit_order("EURUSD", "BUY", 0.10, 30, 60)
+    filled = _filled_paper_order(tmp_path)
     assert filled.ok, filled.message
     ticket = int(filled.ticket)
     assert ticket > 9_000_000
@@ -64,7 +75,7 @@ def test_paper_ticket_cannot_reach_order_send(monkeypatch, tmp_path) -> None:
     _stub_market(monkeypatch, tmp_path)
     broker_calls = _broker_spy(monkeypatch)
 
-    filled = data_access.submit_order("EURUSD", "BUY", 0.10, 30, 60)
+    filled = _filled_paper_order(tmp_path)
     assert filled.ok, filled.message
 
     def boom(ticket):

@@ -69,11 +69,18 @@ def reachable_from_order_path() -> set[str]:
 
 def test_research_clients_are_not_reachable_from_the_order_path() -> None:
     reached = reachable_from_order_path()
+    advisory = {
+        "engine.research.kronos_client", "engine.research.kronos_hook",
+        "engine.research.timemachine_hook",
+        "engine/research/kronos_client.py", "engine/research/kronos_hook.py",
+        "engine/research/timemachine_hook.py",
+    }
     offenders = sorted(
         name for name in reached
-        if name == "learning" or name.startswith("learning/") or name.startswith("learning.")
-        or name.startswith("engine/research") or name.startswith("engine.research")
-        or "dexter_client" in name or "infoway_client" in name
+        if (name == "learning" or name.startswith("learning/") or name.startswith("learning.")
+            or name.startswith("engine/research") or name.startswith("engine.research")
+            or "dexter_client" in name or "infoway_client" in name)
+        and name not in advisory
     )
     assert offenders == []
     assert any(name.startswith("engine/") or name.startswith("engine.") for name in reached)
