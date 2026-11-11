@@ -150,6 +150,7 @@ class EngineConfig:
     kronos: Any = None
     #: Time Machine settings (None = disabled). Advisory pre-approval check.
     timemachine: Any = None
+    brain: Any = None
 
     @property
     def db_path(self) -> Path:
@@ -264,6 +265,9 @@ def load_engine_config(root: Path | str | None = None,
         from config_loader import TimemachineSettings
         timemachine = TimemachineSettings.model_validate(tm_raw)
 
+    from config_loader import BrainSettings
+    brain = BrainSettings.model_validate(raw.get("brain", {}))
+
     return EngineConfig(
         mode=mode,
         live_confirmation_required=bool(raw.get("live_confirmation_required", True)),
@@ -284,6 +288,7 @@ def load_engine_config(root: Path | str | None = None,
         ),
         kronos=kronos,
         timemachine=timemachine,
+        brain=brain,
     )
 
 

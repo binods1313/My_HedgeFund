@@ -919,6 +919,10 @@ def build_engine(*, config_path: Path | str | None = None,
                  journal_path: Path | str | None = None) -> Engine:
     """Assemble the engine. Raises on invalid config rather than degrading."""
     config = load_engine_config(root=root, config_path=config_path)
+    if config.brain.mode != "none":
+        raise ValueError(
+            f"brain.mode {config.brain.mode!r} is unavailable until research "
+            "and order-path isolation is resolved")
 
     db = Path(journal_path) if journal_path else config.db_path
     journal = Journal(db)

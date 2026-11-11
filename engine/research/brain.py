@@ -6,7 +6,7 @@ into a single Signal, and hands that Signal to the existing risk pre-check,
 sizing and execution pipeline.
 
 Invariants (fail-safe):
-- The Brain can only REDUCE confidence or REJECT. It never creates a trade.
+- Primary mode generates candidates; it cannot place orders itself.
 - Every error path (agent raises, provider unavailable, insufficient data,
   timeout) results in that agent being skipped, never in a fabricated verdict.
 - If no enabled agent produces a usable verdict, the Brain emits a
@@ -476,14 +476,14 @@ def build_brain_strategy(config, journal=None, brain=None):
 
     Returns a function ``strategy(symbol, df) -> Signal`` that runs the Brain
     and adapts its verdict to the engine's Signal contract. If the brain is
-    not enabled in config, returns None (the engine then falls back to the
+    not in primary mode, returns None (the engine then falls back to the
     legacy confluence strategy).
 
     ``brain`` is an optional injected instance (used by tests); when omitted
     the brain is built from config.
     """
     brain_cfg = getattr(config, "brain", None)
-    if brain_cfg is None or not getattr(brain_cfg, "enabled", False):
+    if brain_cfg is None or getattr(brain_cfg, "mode", "none") != "primary":
         return None
 
     if brain is None:
@@ -538,16 +538,10 @@ def build_shadow_hook(config, journal=None, brain=None):
       baseline result.
     - The brain performs no execution calls (it only reads df + optional
       read-only providers and writes a journal row).
-    - Returns None when shadow mode is not configured (brain section absent,
-      `enabled: true`, or `shadow_enabled: false`).
+    - Returns None unless brain.mode is shadow.
     """
     brain_cfg = getattr(config, "brain", None)
-    if brain_cfg is None:
-        return None
-    if getattr(brain_cfg, "enabled", False):
-        # Primary mode takes precedence; shadow is ignored.
-        return None
-    if not getattr(brain_cfg, "shadow_enabled", False):
+    if brain_cfg is None or getattr(brain_cfg, "mode", "none") != "shadow":
         return None
 
     if brain is None:

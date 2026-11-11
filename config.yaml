@@ -162,6 +162,11 @@ scanner:
   scan_cadence: on_new_bar          # Only compute on a newly closed bar
   ai_signals_enabled: true          # Enable Stage 1b signal generation
 
+# Brain modes: none = baseline only; shadow and primary are unavailable until
+# research and order-path isolation is resolved. See docs/brain_mode_runbook.md.
+brain:
+  mode: none
+
 # ── Kronos ML Forecast (advisory) ─────────────────────────────────────────────
 # Standalone inference service: D:/skills/Kronos/kronos_server.py
 # (separate venv — torch/pandas-2.x conflict with this project's deps).

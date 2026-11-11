@@ -15,7 +15,7 @@ Design rules:
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -199,6 +199,17 @@ class TimemachineSettings(StrictModel):
     show_in_telegram: bool = True
 
 
+class BrainSettings(StrictModel):
+    """Explicit selection of the research strategy path."""
+
+    mode: Literal["none", "shadow", "primary"] = "none"
+    weights: dict[str, float] = Field(default_factory=dict)
+    min_confidence: float = Field(default=0.55, ge=0, le=1)
+    timeout_seconds: float = Field(default=5.0, gt=0, le=60)
+    api_anything_endpoint: str | None = None
+    anything_llm_endpoint: str | None = None
+
+
 class AppConfig(StrictModel):
     llm: LlmSettings
     trading: TradingSettings
@@ -209,6 +220,7 @@ class AppConfig(StrictModel):
     kronos: KronosSettings = Field(default_factory=KronosSettings)
     timemachine: TimemachineSettings = Field(
         default_factory=TimemachineSettings)
+    brain: BrainSettings = Field(default_factory=BrainSettings)
 
     @model_validator(mode="after")
     def _whitelists_agree(self) -> "AppConfig":
@@ -298,4 +310,6 @@ def load_config(path: Path | str | None = None) -> AppConfig:
     for optional in ("display", "verification", "kronos", "timemachine"):
         if isinstance(raw.get(optional), dict):
             payload[optional] = raw[optional]
+    if "brain" in raw:
+        payload["brain"] = raw["brain"]
     return AppConfig.model_validate(payload)
