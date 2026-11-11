@@ -45,6 +45,7 @@ class RiskLimits:
     daily_loss_limit_pct: float = 3.0
     max_drawdown_pct: float = 10.0
     max_open_trades: int = 5
+    max_open_trades_per_symbol: int = 2
     max_total_exposure_pct: float = 10.0
     default_max_spread_points: int = 30
 
@@ -59,6 +60,10 @@ class RiskLimits:
         if self.max_open_trades < 1:
             raise RiskConfigError(
                 f"max_open_trades must be at least 1, got {self.max_open_trades}")
+        if self.max_open_trades_per_symbol < 1:
+            raise RiskConfigError(
+                "max_open_trades_per_symbol must be at least 1, got "
+                f"{self.max_open_trades_per_symbol}")
         if self.default_max_spread_points < 0:
             raise RiskConfigError(
                 "default_max_spread_points must not be negative")
@@ -79,7 +84,7 @@ class RiskLimits:
             raise RiskConfigError("risk section must be a mapping")
         known = {
             "risk_per_trade_pct", "daily_loss_limit_pct", "max_drawdown_pct",
-            "max_open_trades", "max_total_exposure_pct",
+            "max_open_trades", "max_open_trades_per_symbol", "max_total_exposure_pct",
             "default_max_spread_points",
         }
         unknown = set(raw) - known
@@ -120,6 +125,7 @@ class AccountState:
     start_of_day_equity: float | None = None
     peak_equity: float | None = None
     open_trade_count: int = 0
+    open_trades_per_symbol: dict[str, int] | None = None
     total_open_risk: float | None = None
     unprotected_positions: int = 0
     trading_halted: bool = False
@@ -336,7 +342,12 @@ class RiskEngine:
         """
         total_risk = 0.0
         unprotected = 0
+        per_symbol: dict[str, int] = {}
         for position in open_positions or ():
+            symbol = str(position.get("symbol") or "").upper()
+            if not symbol:
+                raise RiskConfigError("open position has no symbol")
+            per_symbol[symbol] = per_symbol.get(symbol, 0) + 1
             volume = float(position.get("volume", 0.0) or 0.0)
             entry = float(position.get("price_open", 0.0) or 0.0)
             stop = float(position.get("sl", 0.0) or 0.0)
@@ -363,6 +374,7 @@ class RiskEngine:
             start_of_day_equity=start_of_day_equity,
             peak_equity=peak_equity,
             open_trade_count=len(open_positions or ()),
+            open_trades_per_symbol=per_symbol,
             total_open_risk=total_risk,
             unprotected_positions=unprotected,
             trading_halted=self.halted,
@@ -465,6 +477,14 @@ class RiskEngine:
         check(account.open_trade_count < self.limits.max_open_trades,
               f"{account.open_trade_count} open trades, at or above the limit "
               f"of {self.limits.max_open_trades}")
+        counts = account.open_trades_per_symbol
+        if counts is None and account.open_trade_count:
+            check(False, "per-symbol open position counts are unavailable")
+        else:
+            symbol_count = (counts or {}).get(intent.symbol.upper(), 0)
+            check(symbol_count < self.limits.max_open_trades_per_symbol,
+                  f"per-symbol open positions for {intent.symbol}: {symbol_count}, "
+                  f"at or above the limit of {self.limits.max_open_trades_per_symbol}")
 
         # -- total exposure ------------------------------------------------
         projected_pct = None
@@ -592,6 +612,7 @@ class RiskEngine:
                 "daily_loss_limit_pct": self.limits.daily_loss_limit_pct,
                 "max_drawdown_pct": self.limits.max_drawdown_pct,
                 "max_open_trades": self.limits.max_open_trades,
+                "max_open_trades_per_symbol": self.limits.max_open_trades_per_symbol,
                 "max_total_exposure_pct": self.limits.max_total_exposure_pct,
                 "default_max_spread_points": self.limits.default_max_spread_points,
             },

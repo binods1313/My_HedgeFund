@@ -82,6 +82,7 @@ class RiskLimits(StrictModel):
     daily_loss_limit_pct: float = Field(default=3.0, gt=0, le=100)
     max_drawdown_pct: float = Field(default=10.0, gt=0, le=100)
     max_open_trades: int = Field(default=5, gt=0, le=100)
+    max_open_trades_per_symbol: int = Field(default=2, gt=0)
     max_total_exposure_pct: float = Field(default=10.0, gt=0, le=100)
     default_max_spread_points: int = Field(default=30, gt=0)
 
