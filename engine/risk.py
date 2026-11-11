@@ -61,6 +61,17 @@ def gateway_spread_points(gateway: Any, symbol: str) -> float:
     return spread_points_from_quote(tick, getattr(info, "point", None))
 
 
+def stop_geometry_ok(side: str, entry: Any, stop: Any) -> bool:
+    try:
+        entry, stop = float(entry), float(stop)
+    except (TypeError, ValueError):
+        return False
+    if not all(math.isfinite(value) and value > 0 for value in (entry, stop)):
+        return False
+    return ((side == "BUY" and stop < entry)
+            or (side == "SELL" and stop > entry))
+
+
 @dataclass(frozen=True)
 class RiskLimits:
     """Validated limits. Units are fractions of equity unless stated."""
@@ -224,6 +235,10 @@ class OrderIntent:
                 "price distance to stop cannot be converted to account "
                 "currency, so the risk would be unknown"
             )
+
+    @property
+    def stop_geometry_ok(self) -> bool:
+        return stop_geometry_ok(self.side, self.entry_price, self.stop_loss)
 
     @property
     def risk_amount(self) -> float:
@@ -477,9 +492,13 @@ class RiskEngine:
               "order is blocked rather than sized against an assumption")
 
         # -- the stop loss ------------------------------------------------
+        stop = _as_float_or_none(intent.stop_loss)
+        if stop is not None and stop > 0:
+            check(intent.stop_geometry_ok,
+                  "stop geometry is invalid for order side and entry")
         check(intent.has_stop,
               "order has no stop loss, so its worst case is undefined")
-        if not intent.has_stop:
+        if not intent.has_stop or not intent.stop_geometry_ok:
             return self._finish(intent, account, False, violations, reasons)
 
         risk_amount = intent.risk_amount

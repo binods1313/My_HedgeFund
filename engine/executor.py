@@ -34,6 +34,7 @@ from engine.journal import (
     Journal,
     utc_now_iso,
 )
+from engine.risk import stop_geometry_ok
 
 
 def _highest_journal_ticket(journal: Journal | None) -> int:
@@ -94,6 +95,7 @@ class OrderRequest:
     tp: float | None = None
     comment: str = ""
     magic: int = 100100
+    entry: float | None = None
 
     def __post_init__(self):
         if self.side not in ("BUY", "SELL"):
@@ -200,8 +202,9 @@ class Executor(ABC):
 
     @abstractmethod
     def prepare_order(self, symbol: str, side: str, volume: float, sl: float,
-                      tp: float | None = None, comment: str = "") -> OrderRequest:
-        """Build and validate an OrderRequest. Pure: no I/O."""
+                      tp: float | None = None, comment: str = "",
+                      entry: float | None = None) -> OrderRequest:
+        """Build and validate an OrderRequest."""
 
     @abstractmethod
     def submit(self, request: OrderRequest,
@@ -326,11 +329,17 @@ class PaperExecutor(Executor):
         self._next_ticket = max(int(self._next_ticket), highest)
 
     def prepare_order(self, symbol: str, side: str, volume: float, sl: float,
-                      tp: float | None = None, comment: str = "") -> OrderRequest:
+                      tp: float | None = None, comment: str = "",
+                      entry: float | None = None) -> OrderRequest:
+        if entry is None:
+            bid, ask = self._quote(symbol)
+            entry = ask if side.upper() == "BUY" else bid
+        if not stop_geometry_ok(side.upper(), entry, sl):
+            raise ExecutionRejected("invalid stop geometry for order entry")
         return OrderRequest(symbol=symbol.upper(), side=side.upper(),
                             volume=float(volume), sl=float(sl),
                             tp=float(tp) if tp else None,
-                            comment=comment or "paper")
+                            comment=comment or "paper", entry=float(entry))
 
     def _quote(self, symbol: str) -> tuple[float, float]:
         if self.tick_provider is None:
@@ -568,11 +577,21 @@ class LiveExecutor(Executor):
             )
 
     def prepare_order(self, symbol: str, side: str, volume: float, sl: float,
-                      tp: float | None = None, comment: str = "") -> OrderRequest:
+                      tp: float | None = None, comment: str = "",
+                      entry: float | None = None) -> OrderRequest:
+        if entry is None:
+            if self.gateway is None:
+                raise ExecutionRejected("LiveExecutor has no gateway")
+            tick = self.gateway.symbol_info_tick(symbol)
+            if tick is None:
+                raise ExecutionRejected(f"no quote for {symbol}")
+            entry = tick.ask if side.upper() == "BUY" else tick.bid
+        if not stop_geometry_ok(side.upper(), entry, sl):
+            raise ExecutionRejected("invalid stop geometry for order entry")
         return OrderRequest(symbol=symbol.upper(), side=side.upper(),
                             volume=float(volume), sl=float(sl),
                             tp=float(tp) if tp else None,
-                            comment=comment or "engine")
+                            comment=comment or "engine", entry=float(entry))
 
     def submit(self, request: OrderRequest,
                risk_approved: RiskApproval) -> ExecutionResult:

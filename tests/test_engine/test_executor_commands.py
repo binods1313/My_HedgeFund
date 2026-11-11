@@ -210,7 +210,7 @@ class TestPaperExecutor:
 
     def test_stop_loss_closes_the_position(self, journal):
         ex = self._executor(journal)
-        fill = ex.submit(ex.prepare_order("EURUSD", "BUY", 0.01, 1.10500),
+        fill = ex.submit(ex.prepare_order("EURUSD", "BUY", 0.01, 1.09500),
                          risk_approved=approve())
         # Price falls through the stop.
         ex.tick_provider = lambda s: StubTick(bid=1.09000, ask=1.09002)
@@ -313,7 +313,7 @@ class TestModeSelection:
 
     def test_live_still_requires_sl_and_risk(self, journal):
         ex = build_executor(MODE_LIVE, journal=journal, live_confirmed=True)
-        request = ex.prepare_order("EURUSD", "BUY", 0.01, 0.0)
+        request = OrderRequest(symbol="EURUSD", side="BUY", volume=0.01, sl=0.0)
         with pytest.raises(ExecutionRejected):
             ex.submit(request, risk_approved=approve())
 
