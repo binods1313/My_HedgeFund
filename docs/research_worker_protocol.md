@@ -54,3 +54,29 @@ identity includes the strategy version.
 The scanner requires PAPER and `approve_first` for worker modes. The engine
 startup guard still rejects both `shadow` and `primary`; this integration does
 not authorize enabling either mode.
+
+## Real peer-identity test
+
+Use a clean checkout of the same commit, readable by both identities, and a
+Python environment with pytest and the project dependencies readable by
+both identities. Do not grant the worker access to broker credentials, the
+terminal, its data directory, or the trading journal. Use the same fixed pipe
+name on both sides; no other research worker may be running during the test.
+The tests are opt-in and skip in normal suites.
+
+Run `test_worker_rejects_worker_identity_as_client` under the actual worker
+identity with `HF_IPC_TEST_ROLE=worker-negative`; it verifies that the worker
+server rejects a client with the worker SID even though that SID has pipe
+ACL access. Run `test_engine_rejects_engine_identity_as_server` under the
+actual engine identity with `HF_IPC_TEST_ROLE=engine-negative`; it verifies
+that the client refuses a server with the engine SID before sending data.
+
+For the positive test, start
+`test_engine_authenticates_real_worker_peer` under the engine identity with
+`HF_IPC_TEST_ROLE=engine-positive`, then within 20 seconds start
+`test_worker_accepts_real_engine_peer` under the worker identity with
+`HF_IPC_TEST_ROLE=worker-positive`. Both processes must pass. These tests use
+a synthetic snapshot and advisory response only. They do not prove denial of
+an unrelated third SID or broker/network capabilities; those require separate
+administrator evidence. A skipped test or a single-identity test is not
+evidence that the two-identity exchange passed.
