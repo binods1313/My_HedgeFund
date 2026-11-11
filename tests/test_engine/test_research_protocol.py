@@ -125,7 +125,7 @@ def test_response_rejects_non_advisory_fields(extra):
     ("reasons", ["OK"] * 33),
     ("agents", [{"agent": "01", "label": "GOOD", "score": 0.1,
                  "confidence": 0.5, "extra": 1}]),
-    ("agents", [{"agent": "01", "label": "GOOD", "score": 2,
+    ("agents", [{"agent": "01", "label": "GOOD", "score": 101,
                  "confidence": 0.5}]),
 ])
 def test_invalid_response_audit_is_rejected(field, value):
@@ -154,3 +154,12 @@ def test_nested_duplicate_fields_rejected():
 def test_executable_serialization_rejected():
     with pytest.raises(ProtocolError):
         decode_request(b"\x80\x04N.")
+
+
+@pytest.mark.parametrize("score", [-100, -50, 0, 0.75, 50, 100])
+def test_agent_audit_preserves_bounded_native_scores(score):
+    request = _request()
+    response = _response(request)
+    response["agents"] = [{"agent": "02", "label": "BULLISH",
+                           "score": score, "confidence": 0.5}]
+    assert decode_response(_wire(response), request) == response

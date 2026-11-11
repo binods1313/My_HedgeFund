@@ -150,6 +150,6 @@ def decode_response(data: bytes, request: dict[str, Any]) -> dict[str, Any]:
         if agent["agent"] in seen:
             raise ProtocolError("duplicate agent")
         seen.add(agent["agent"])
-        if not -1 <= _number(agent["score"]) <= 1 or not 0 <= _number(agent["confidence"]) <= 1:
+        if not -100 <= _number(agent["score"]) <= 100 or not 0 <= _number(agent["confidence"]) <= 1:
             raise ProtocolError("invalid agent score or confidence")
     return response
