@@ -35,7 +35,7 @@ from engine.notifications import (
     send_approval_message,
     store_pending_trade,
 )
-from engine.risk import AccountState, OrderIntent, RiskDecision, RiskEngine
+from engine.risk import AccountState, OrderIntent, RiskDecision, RiskEngine, RiskLimits
 from engine.sizing import LotSizer
 from engine.state import StateMachine
 
@@ -71,6 +71,9 @@ class ApprovalFlow:
         self.journal = journal
         self.state_machine = state_machine
         self.risk_engine = risk_engine
+        if getattr(config, "risk", None) is None:
+            raise ApprovalError("risk configuration is required")
+        self.risk_engine.limits = RiskLimits.from_config(config.risk.model_dump())
         self.llm_client = llm_client
         self.executor = executor
         self.gateway = gateway

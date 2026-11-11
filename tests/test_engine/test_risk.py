@@ -302,7 +302,8 @@ class TestOpenTradeCount:
 
     def test_below_limit_allows(self):
         decision = engine().evaluate(
-            intent(), account(open_trade_count=4))
+            intent(), account(open_trade_count=4,
+                              open_trades_per_symbol={"GBPUSD": 4}))
         assert decision.approved is True
 
     def test_custom_limit_is_honoured(self):
@@ -310,7 +311,8 @@ class TestOpenTradeCount:
         assert engine_2.evaluate(
             intent(), account(open_trade_count=2)).approved is False
         assert engine_2.evaluate(
-            intent(), account(open_trade_count=1)).approved is True
+            intent(), account(open_trade_count=1,
+                              open_trades_per_symbol={"GBPUSD": 1})).approved is True
 
 
 class TestTotalExposure:
