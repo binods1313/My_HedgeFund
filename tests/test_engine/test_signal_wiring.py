@@ -59,6 +59,7 @@ def test_engine_run_with_engine_wires_callables():
 
     engine = MagicMock()
     engine.config = MagicMock(mode="PAPER")
+    engine.config.brain = None
     engine.state = state
     engine.journal = journal
     engine.gateway = MagicMock()

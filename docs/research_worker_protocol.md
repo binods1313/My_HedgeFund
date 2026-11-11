@@ -38,3 +38,19 @@ endpoints check their connected peer's process SID before exchanging data.
 The pipe's five-second deadline starts when the server instance is created or
 the client connects. The transport is not approved for use until independent
 two-identity tests and all order-path isolation criteria pass.
+
+## Scan integration
+
+The scanner sends at most 700 closed M15 bars, converted from broker time to
+UTC, together with the configured brain weights, confidence threshold, and
+local strategy version. In `shadow` mode the advisory is journaled separately
+and does not replace the baseline signal. In `primary` mode a matching
+directional response is converted into a local signal; the local sweep, stop,
+target, sizing and risk checks remain authoritative, and a passing signal
+is only PENDING for human approval. A failed or invalid advisory is logged and
+is not replaced with a cached result or baseline signal. Primary decision
+identity includes the strategy version.
+
+The scanner requires PAPER and `approve_first` for worker modes. The engine
+startup guard still rejects both `shadow` and `primary`; this integration does
+not authorize enabling either mode.

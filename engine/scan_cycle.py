@@ -225,7 +225,7 @@ class ScanCycle:
     interval_seconds: float = 60.0
     _active_reason: str | None = None
     _last_journaled: dict[str, float] = field(default_factory=dict)
-    _last_bar: dict[str, str] = field(default_factory=dict)
+    _last_bar: dict[str | tuple[str, str], str] = field(default_factory=dict)
     _last_attempt: float | None = None
     #: Whole-hour broker offset in seconds. None detects it from fresh ticks.
     broker_offset_seconds: int | None = None
@@ -270,6 +270,15 @@ class ScanCycle:
         kronos_hook = getattr(engine, "kronos_hook", None)
         risk_engine = getattr(engine, "risk", None)
         _engine_config = getattr(engine, "config", None)
+        brain = getattr(_engine_config, "brain", None)
+        brain_mode = getattr(brain, "mode", "none")
+        brain_settings = None
+        if brain_mode != "none":
+            brain_settings = {
+                "weights": dict(brain.weights),
+                "min_confidence": brain.min_confidence,
+            }
+        from engine.config import STRATEGY_VERSION
         _gateway = getattr(engine, "gateway", None)
         if risk_engine is not None:
             def _resolve_volume_cap(symbol: str, volume_min: float | None) -> float | None:
@@ -366,8 +375,13 @@ class ScanCycle:
             writes_allowed=writes_allowed,
             read_history=read_history,
             evaluate_strategy=evaluate_strategy,
-            build_order_intent=build_order_intent,
+            build_order_intent=(None if brain_mode == "primary" and risk_engine is None
+                                else build_order_intent),
             kronos_hook=kronos_hook,
+            brain_mode=brain_mode,
+            brain_settings=brain_settings,
+            strategy_version=STRATEGY_VERSION,
+            execution_mode=getattr(_engine_config, "execution_mode", "approve_first"),
         )
 
     def run(
@@ -388,6 +402,11 @@ class ScanCycle:
                                      tuple[float, str, list[str]]] | None = None,
         kronos_hook: Callable | None = None,
         utc_now_epoch: float | None = None,
+        brain_mode: str = "none",
+        brain_settings: dict | None = None,
+        strategy_version: str = "",
+        execution_mode: str = "approve_first",
+        worker_exchange: Callable | None = None,
     ) -> ScanOutcome:
         """Attempt one cycle. Returns to IDLE if it entered SCANNING."""
         clock = monotonic or time.monotonic
@@ -406,6 +425,12 @@ class ScanCycle:
 
         try:
             reason = self._precheck(state, mode, online, allowed, now_m)
+            if reason is None and brain_mode not in ("none", "shadow", "primary"):
+                reason = "INVALID_BRAIN_MODE"
+            if reason is None and brain_mode != "none" and execution_mode != "approve_first":
+                reason = "BRAIN_REQUIRES_APPROVE_FIRST"
+            if reason is None and brain_mode == "primary" and build_order_intent is None:
+                reason = "BRAIN_REQUIRES_RISK"
             if reason:
                 if reason != "CYCLE_INTERVAL":
                     self._note_skip(journal, reason, now_m, stamp)
@@ -466,7 +491,10 @@ class ScanCycle:
                 try:
                     if signal_path:
                         status, why, did_compute, history_df, bar_open_epoch = (
-                            self._signal_symbol(symbol, view, compute, read_history, offset)
+                            self._signal_symbol(
+                                symbol, view, compute, read_history, offset,
+                                strategy_version if brain_mode == "primary" else None,
+                            )
                         )
                     else:
                         status, why, did_compute = self._one_symbol(symbol, view, compute)
@@ -484,10 +512,55 @@ class ScanCycle:
                         computed += 1
                     if (status == "scanned" and signal_path
                             and bar_open_epoch is not None and offset is not None):
+                        selected_evaluator = evaluate_strategy
+                        strategy_label = _STRATEGY_LABEL
+                        if brain_mode in ("shadow", "primary"):
+                            from engine.worker.scan_adapter import evaluate_snapshot
+                            from engine.worker.pipe_native import PipeError
+                            from engine.worker.protocol_validation import ProtocolError
+                            try:
+                                verdict = evaluate_snapshot(
+                                    symbol, history_df, int(offset), brain_mode,
+                                    strategy_version, brain_settings,
+                                    exchange=worker_exchange,
+                                )
+                            except (OSError, TimeoutError, PipeError, ProtocolError,
+                                    KeyError, TypeError, ValueError, OverflowError) as exc:
+                                journal.log_event(
+                                    "brain_worker", f"{symbol}: worker failed: {exc}",
+                                    severity="WARNING", source="engine",
+                                    context={"kind": "worker_failure", "symbol": symbol},
+                                )
+                                verdict = None
+                            if brain_mode == "shadow" and verdict is not None:
+                                journal.log_event(
+                                    "brain_shadow", f"{symbol}: worker advisory",
+                                    severity="INFO", source="engine", context=verdict,
+                                )
+                            if not online() or not allowed() or getattr(state, "state", None) != STATE_SCANNING:
+                                self._guard_event(journal, _MISMATCH,
+                                                  "worker result discarded after preflight changed", stamp)
+                                break
+                            if brain_mode == "primary":
+                                if verdict is None or verdict["direction"] == "HOLD":
+                                    self._symbol_row(journal, cycle_id, symbol, status, why,
+                                                     str(bar_open_epoch), stamp)
+                                    continue
+                                from engine.indicators.structure import latest_sweep
+                                from engine.signal_types import Signal
+                                selected_evaluator = lambda name, frame: Signal(
+                                    symbol=name, direction=verdict["direction"],
+                                    confidence=verdict["confidence"],
+                                    price=float(frame["close"].iloc[-1]),
+                                    sweep=latest_sweep(frame),
+                                )
+                                strategy_label = f"brain.primary.{strategy_version}"
+                                from engine.worker.protocol_validation import MAX_BARS
+                                history_df = history_df.tail(MAX_BARS)
                         wrote = self._try_signal(
                             journal, cycle_id, symbol, view, stamp,
                             history_df, int(bar_open_epoch), int(offset),
-                            evaluate_strategy, build_order_intent,
+                            selected_evaluator, build_order_intent, strategy_label,
                         )
                         if wrote is not None:
                             signals += wrote
@@ -573,7 +646,8 @@ class ScanCycle:
         self._last_bar[symbol] = bar_key
         return "scanned", "", True if compute is not None else False
 
-    def _signal_symbol(self, symbol, view, compute, read_history, offset):
+    def _signal_symbol(self, symbol, view, compute, read_history, offset,
+                       strategy_version=None):
         """New-bar detection from the closed bar's open time.
 
         Returns status, reason, did_compute, history frame, bar-open epoch.
@@ -593,13 +667,14 @@ class ScanCycle:
             if not _is_history_frame(df) or len(df) == 0:
                 return "skipped", _NO_NEW_BAR, False, None, None
             return "skipped", _BAR_NOT_ALIGNED, False, df, None
-        if self._last_bar.get(symbol) == str(epoch):
+        bar_key = symbol if strategy_version is None else (symbol, strategy_version)
+        if self._last_bar.get(bar_key) == str(epoch):
             return "skipped", _NO_NEW_BAR, False, df, epoch
         if offset is None:
             return "skipped", _OFFSET_UNSAFE, False, df, epoch
         if compute is not None:
             compute(symbol, view)
-        self._last_bar[symbol] = str(epoch)
+        self._last_bar[bar_key] = str(epoch)
         return "scanned", "", compute is not None, df, epoch
 
     def _cycle_offset(self, views: Any, utc_now: float) -> int | None:
@@ -633,7 +708,8 @@ class ScanCycle:
             return int(detected)
         return None
 
-    def _compute_decision_id(self, symbol: str, bar_open_epoch: int) -> str:
+    def _compute_decision_id(self, symbol: str, bar_open_epoch: int,
+                             strategy_label: str = _STRATEGY_LABEL) -> str:
         """Deterministic UUID5 so the same closed bar never yields two decisions.
 
         Inputs, in order, joined by ``|``: symbol, strategy label
@@ -642,7 +718,7 @@ class ScanCycle:
         """
         return str(uuid.uuid5(
             _SIGNAL_NAMESPACE,
-            f"{symbol}|{_STRATEGY_LABEL}|{int(bar_open_epoch)}",
+            f"{symbol}|{strategy_label}|{int(bar_open_epoch)}",
         ))
 
     def _expiry_from_bar_open(self, bar_open_epoch: int, created_iso: str,
@@ -691,7 +767,8 @@ class ScanCycle:
                     view: dict, stamp: str,
                     df: Any, bar_open_epoch: int, offset_seconds: int,
                     evaluate_strategy: Callable[[str, Any], Any],
-                    build_order_intent: Callable | None) -> int | None:
+                    build_order_intent: Callable | None,
+                    strategy_label: str = _STRATEGY_LABEL) -> int | None:
         """Evaluate one closed bar and write at most one signal row.
 
         ``bar_open_epoch`` is the history frame's last open, already checked
@@ -702,12 +779,12 @@ class ScanCycle:
         Returns 1 if a signal row was written (PENDING or REJECTED), 0 if the
         symbol was skipped, or None if evaluation failed.
         """
-        decision_id = self._compute_decision_id(symbol, bar_open_epoch)
-        decision_inputs = f"{symbol}|{_STRATEGY_LABEL}|{int(bar_open_epoch)}"
+        decision_id = self._compute_decision_id(symbol, bar_open_epoch, strategy_label)
+        decision_inputs = f"{symbol}|{strategy_label}|{int(bar_open_epoch)}"
         existing = journal.query(
             "SELECT id FROM signals WHERE symbol = ? AND strategy = ? "
             "AND bar_ts = ? AND is_test = 0",
-            (symbol, _STRATEGY_LABEL, int(bar_open_epoch)),
+            (symbol, strategy_label, int(bar_open_epoch)),
         )
         if existing:
             return 0
@@ -768,6 +845,7 @@ class ScanCycle:
                 blocks_json=self._blocks_json(signal),
                 expires_at=expires_at,
                 is_test=False,
+                strategy_label=strategy_label,
             )
             journal.log_lifecycle(
                 Journal.LIFECYCLE_SIGNAL_REJECTED,
@@ -795,6 +873,7 @@ class ScanCycle:
                         blocks_json=self._blocks_json(signal),
                         expires_at=expires_at,
                         is_test=False,
+                        strategy_label=strategy_label,
                     )
                     journal.log_lifecycle(
                         Journal.LIFECYCLE_SIGNAL_REJECTED,
@@ -813,6 +892,7 @@ class ScanCycle:
                 blocks_json=self._blocks_json(signal),
                 expires_at=expires_at,
                 is_test=False,
+                strategy_label=strategy_label,
             )
             journal.log_lifecycle(
                 Journal.LIFECYCLE_SIGNAL_REJECTED,
@@ -833,6 +913,7 @@ class ScanCycle:
                     blocks_json=self._blocks_json(signal),
                     expires_at=expires_at,
                     is_test=False,
+                    strategy_label=strategy_label,
                 )
                 journal.log_lifecycle(
                     Journal.LIFECYCLE_SIGNAL_REJECTED,
@@ -857,6 +938,7 @@ class ScanCycle:
                 decided_at=stamp,
                 blocks_json=self._blocks_json(signal),
                 is_test=False,
+                strategy_label=strategy_label,
             )
             journal.log_lifecycle(
                 Journal.LIFECYCLE_SIGNAL_GENERATED,
@@ -879,6 +961,7 @@ class ScanCycle:
             decided_at=stamp,
             blocks_json=self._blocks_json(signal),
             is_test=False,
+            strategy_label=strategy_label,
         )
         journal.log_lifecycle(
             Journal.LIFECYCLE_SIGNAL_GENERATED,
@@ -1004,7 +1087,8 @@ class ScanCycle:
                           decided_at: str | None = None,
                           blocks_json: str = "{}",
                           reject_reason: str | None = None,
-                          is_test: bool = False) -> None:
+                          is_test: bool = False,
+                          strategy_label: str = _STRATEGY_LABEL) -> None:
         """Write a single row to the v4 signals table.
 
         The schema CHECK requires expires_at IS NOT NULL for non-LEGACY
@@ -1023,7 +1107,7 @@ class ScanCycle:
             bar_ts=bar_ts,
             decision_id=decision_id,
             status=status,
-            strategy=_STRATEGY_LABEL,
+            strategy=strategy_label,
             timeframe=_TIMEFRAME_LABEL,
             entry_price=entry_price,
             stop_loss=stop_loss,

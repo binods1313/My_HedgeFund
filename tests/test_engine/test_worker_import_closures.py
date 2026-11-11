@@ -47,6 +47,7 @@ def test_execution_facing_worker_closure_has_no_research_or_llm():
     reached = _closure(
         "engine.worker.protocol_validation", "engine.worker.pipe_client",
         "engine.worker.pipe_native", "engine.worker.frames",
+        "engine.worker.scan_adapter",
     )
     assert "engine.worker.protocol_validation" in reached
     forbidden = sorted(
