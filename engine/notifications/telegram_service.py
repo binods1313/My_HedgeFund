@@ -26,6 +26,7 @@ from typing import Dict, Optional, Callable, Awaitable
 import requests
 
 from engine.journal import Journal, utc_now_iso
+from engine.risk import RiskConfigError, gateway_spread_points
 from engine.journal import (
     TELEGRAM_SIGNAL_FOUND,
     TELEGRAM_SIGNAL_REJECTED,
@@ -371,7 +372,7 @@ async def handle_approval_message(text: str, from_chat_id: int) -> str:
 # ---------------------------------------------------------------------------
 
 async def process_yes_approval(trade_id: str, executor, journal: Journal | None = None,
-                               gateway=None) -> str:
+                               gateway=None, risk_engine=None) -> str:
     """Process a YES approval.
 
     Verifies the trade exists and is not already processed, forwards the
@@ -397,6 +398,22 @@ async def process_yes_approval(trade_id: str, executor, journal: Journal | None 
 
     # 3. Acquire execution lock (single execution per trade)
     trade.mark_processed()
+
+    try:
+        if risk_engine is None:
+            raise RiskConfigError("risk engine unavailable")
+        spread = gateway_spread_points(gateway, trade.symbol)
+        if spread > risk_engine.limits.default_max_spread_points:
+            raise RiskConfigError(
+                f"spread {spread:g} exceeds limit "
+                f"{risk_engine.limits.default_max_spread_points:g}")
+    except (RiskConfigError, RuntimeError) as exc:
+        logger.warning("Approval blocked for trade %s: %s", trade_id, exc)
+        if journal is not None:
+            journal.log_event("telegram", "EXECUTION_FAILED", severity="ERROR",
+                              source="telegram",
+                              context={"trade_id": trade_id, "error": str(exc)})
+        return "executor_error"
 
     # 4. Forward to executor
     # Build an OrderRequest-like structure for the executor

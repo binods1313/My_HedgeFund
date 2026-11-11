@@ -28,6 +28,7 @@ fact rather than guessed at.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import math
 from typing import Any, Sequence
 
 from engine.journal import Journal, utc_now_iso
@@ -35,6 +36,29 @@ from engine.journal import Journal, utc_now_iso
 
 class RiskConfigError(ValueError):
     """The risk configuration is missing or internally inconsistent."""
+
+
+def spread_points_from_quote(tick: Any, point: Any) -> float:
+    """Convert a valid two-sided quote to broker points, or fail closed."""
+    try:
+        bid = float(tick.bid)
+        ask = float(tick.ask)
+        point = float(point)
+    except (AttributeError, TypeError, ValueError) as exc:
+        raise RiskConfigError("spread quote or point unavailable") from exc
+    if (not all(math.isfinite(value) for value in (bid, ask, point))
+            or bid <= 0 or ask < bid or point <= 0):
+        raise RiskConfigError("spread quote or point invalid")
+    return (ask - bid) / point
+
+
+def gateway_spread_points(gateway: Any, symbol: str) -> float:
+    """Sample the gateway quote and symbol point without assuming a default."""
+    if gateway is None:
+        raise RiskConfigError("spread gateway unavailable")
+    info = gateway.symbol_info(symbol)
+    tick = gateway.symbol_info_tick(symbol)
+    return spread_points_from_quote(tick, getattr(info, "point", None))
 
 
 @dataclass(frozen=True)

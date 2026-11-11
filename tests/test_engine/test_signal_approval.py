@@ -65,6 +65,7 @@ def _ctx(journal, *, state=STATE_IDLE, mode="PAPER", account_ok=True):
         account=_account(), risk=_risk(journal), executor=ex,
         tick_provider=ticks,
         market_view=lambda s: {"market_open": True, "stale": False},
+        spec_provider=lambda s: {"point": 0.00001},
         decided_by="test",
     )
 
@@ -84,6 +85,41 @@ def test_approve_fills_paper_and_shares_the_decision_id(tmp_path):
         "SELECT context_json FROM events WHERE context_json LIKE '%dec-1%'")
     assert events
     assert journal.open_position_count() == 1
+
+
+def test_paper_signal_approval_blocks_wide_spread(tmp_path):
+    journal = _journal(tmp_path)
+    _pending(journal)
+    ctx = _ctx(journal)
+    ctx.tick_provider = lambda symbol: SimpleNamespace(bid=1.099, ask=1.1)
+    ctx.spec_provider = lambda symbol: {"point": 0.00001}
+    result = handle_approve(ctx, {"decision_id": "dec-1"})
+    assert not result.ok
+    assert journal.query_one("SELECT COUNT(*) AS n FROM trades")["n"] == 0
+
+
+def test_paper_signal_approval_blocks_missing_spread_point(tmp_path):
+    journal = _journal(tmp_path)
+    _pending(journal)
+    ctx = _ctx(journal)
+    ctx.spec_provider = None
+    result = handle_approve(ctx, {"decision_id": "dec-1"})
+    assert not result.ok
+    assert journal.query_one("SELECT COUNT(*) AS n FROM trades")["n"] == 0
+
+
+@pytest.mark.parametrize("second_tick", [
+    None, SimpleNamespace(bid=1.099, ask=1.1),
+])
+def test_paper_signal_approval_resamples_before_submit(tmp_path, second_tick):
+    journal = _journal(tmp_path)
+    _pending(journal)
+    ctx = _ctx(journal)
+    samples = iter([ticks("EURUSD"), second_tick])
+    ctx.tick_provider = lambda symbol: next(samples)
+    result = handle_approve(ctx, {"decision_id": "dec-1"})
+    assert not result.ok
+    assert journal.query_one("SELECT COUNT(*) AS n FROM trades")["n"] == 0
 
 
 def test_second_approval_fails_already_decided(tmp_path):

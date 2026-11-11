@@ -35,7 +35,10 @@ from engine.notifications import (
     send_approval_message,
     store_pending_trade,
 )
-from engine.risk import AccountState, OrderIntent, RiskDecision, RiskEngine, RiskLimits
+from engine.risk import (
+    AccountState, OrderIntent, RiskConfigError, RiskDecision, RiskEngine,
+    RiskLimits, gateway_spread_points,
+)
 from engine.sizing import LotSizer
 from engine.state import StateMachine
 
@@ -127,6 +130,11 @@ class ApprovalFlow:
             return "telegram_unavailable"
 
         # -- Gate 3: risk gate ------------------------------------------------
+        try:
+            spread_points = gateway_spread_points(self.gateway, symbol)
+        except (RiskConfigError, RuntimeError) as exc:
+            logger.warning("Risk gate blocked signal: %s", exc)
+            return "blocked"
         risk_result = self.risk_engine.evaluate(
             OrderIntent.from_symbol_spec(
                 symbol=symbol,
@@ -136,6 +144,7 @@ class ApprovalFlow:
                 stop_loss=stop_loss,
                 tick_value=0.01,  # placeholder; real spec comes from broker
                 tick_size=0.00001,
+                spread_points=spread_points,
             ),
             AccountState(
                 equity=100_000.0,  # placeholder; real value from account
@@ -247,7 +256,7 @@ class ApprovalFlow:
             executor = self.executor
 
         return await process_yes_approval(trade_id, executor, journal,
-                                          self.gateway)
+                                          self.gateway, self.risk_engine)
 
     async def process_no(self, trade_id: str) -> str:
         """Forward a NO to cancel the pending trade."""

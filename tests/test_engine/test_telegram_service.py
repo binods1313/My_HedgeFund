@@ -8,6 +8,7 @@ from __future__ import annotations
 import ast
 import asyncio
 import pathlib
+from types import SimpleNamespace
 
 import pytest
 
@@ -130,7 +131,14 @@ def test_yes_executes_once_duplicate_returns_already_processed(monkeypatch):
         def submit(self, request, approval):
             return type("R", (), {"ok": True, "ticket": 1, "price": 1.1})()
 
-    result1 = asyncio.run(process_yes_approval("T2", FakeExecutor()))
+    gateway = SimpleNamespace(
+        symbol_info=lambda symbol: SimpleNamespace(point=0.00001),
+        symbol_info_tick=lambda symbol: SimpleNamespace(bid=1.09995, ask=1.1),
+    )
+    from engine.risk import RiskEngine
+    risk = RiskEngine()
+    result1 = asyncio.run(process_yes_approval("T2", FakeExecutor(),
+                                               gateway=gateway, risk_engine=risk))
     assert result1 == "executed"
 
     result2 = asyncio.run(process_yes_approval("T2", FakeExecutor()))

@@ -19,6 +19,7 @@ from engine.journal import (
 )
 from engine.commands import CommandOutcome
 from engine.journal import CMD_DONE, CMD_FAILED
+from engine.risk import RiskConfigError, spread_points_from_quote
 
 _DRIFT_FRACTION = 0.5
 
@@ -64,7 +65,8 @@ class ApprovalContext:
             size = float(getattr(info, "trade_tick_size", 0.0) or 0.0)
             if not value or not size:
                 return None
-            return {"trade_tick_value": value, "trade_tick_size": size}
+            return {"trade_tick_value": value, "trade_tick_size": size,
+                    "point": getattr(info, "point", None)}
 
         def view(symbol: str) -> dict:
             if gateway is None:
@@ -164,6 +166,12 @@ def _handle(ctx: ApprovalContext, params: dict, *, approve: bool) -> CommandOutc
 
     if ctx.risk is None or ctx.account is None:
         return _fail("risk gate unavailable", decision_id=decision_id)
+    spread_spec = ctx.spec_provider(symbol) if ctx.spec_provider else None
+    try:
+        spread = spread_points_from_quote(
+            tick, spread_spec.get("point") if spread_spec else None)
+    except RiskConfigError as exc:
+        return _fail(f"risk gate: {exc}", decision_id=decision_id)
     if ctx.risk._spec_for(symbol) is None and ctx.spec_provider is not None:
         loaded = ctx.spec_provider(symbol)
         if loaded:
@@ -173,7 +181,7 @@ def _handle(ctx: ApprovalContext, params: dict, *, approve: bool) -> CommandOutc
     try:
         intent = ctx.risk.build_order_intent(
             symbol=symbol, side=direction, volume=volume,
-            entry_price=quote, stop_loss=stop,
+            entry_price=quote, stop_loss=stop, spread_points=spread,
         )
         decision = ctx.risk.evaluate(intent, ctx.account)
     except Exception as exc:  # noqa: BLE001
@@ -186,6 +194,14 @@ def _handle(ctx: ApprovalContext, params: dict, *, approve: bool) -> CommandOutc
 
     if not isinstance(ctx.executor, PaperExecutor):
         return _fail("PAPER executor required", decision_id=decision_id)
+
+    try:
+        latest_spread = spread_points_from_quote(
+            ctx.tick_provider(symbol), spread_spec.get("point"))
+        if latest_spread > ctx.risk.limits.default_max_spread_points:
+            return _fail("spread exceeds limit", decision_id=decision_id)
+    except RiskConfigError as exc:
+        return _fail(f"risk gate: {exc}", decision_id=decision_id)
 
     claimed = ctx.journal.execute(
         "UPDATE signals SET status = 'APPROVED', decided_by = ?, decided_at = ? "
