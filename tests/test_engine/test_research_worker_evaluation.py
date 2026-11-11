@@ -5,7 +5,9 @@ import sys
 
 import pytest
 
-from engine.research_protocol import ProtocolError, bars_digest, decode_response
+from engine.research_protocol import (
+    ProtocolError, bars_digest, brain_settings_digest, decode_response,
+)
 from engine.worker.evaluation import evaluate_snapshot
 
 
@@ -16,10 +18,12 @@ def _request():
          "close": 1.001 + i * 0.001, "tick_volume": 10}
         for i in range(100)
     ]
+    settings = {"weights": {}, "min_confidence": 0.55}
     return {
-        "version": 1, "request_id": "request-1", "symbol": "EURUSD",
+        "version": 2, "request_id": "request-1", "symbol": "EURUSD",
         "bar_open_utc": bars[-1]["time"], "input_hash": bars_digest(bars),
         "bars": bars, "mode": "shadow", "strategy_version": "1.0.0",
+        "brain_settings": settings, "config_hash": brain_settings_digest(settings),
     }
 
 
@@ -61,13 +65,15 @@ def test_bad_request_does_not_evaluate(monkeypatch):
 def test_worker_runtime_does_not_import_execution_modules():
     script = """
 import json, sys
-from engine.research_protocol import bars_digest
+from engine.research_protocol import bars_digest, brain_settings_digest
 from engine.worker.evaluation import evaluate_snapshot
 bars = [{"time": 900, "open": 1.0, "high": 1.2, "low": 0.9,
          "close": 1.1, "tick_volume": 10}]
-request = {"version": 1, "request_id": "r", "symbol": "EURUSD",
+settings = {"weights": {}, "min_confidence": 0.55}
+request = {"version": 2, "request_id": "r", "symbol": "EURUSD",
            "bar_open_utc": 900, "input_hash": bars_digest(bars),
-           "bars": bars, "mode": "shadow", "strategy_version": "1.0.0"}
+           "bars": bars, "mode": "shadow", "strategy_version": "1.0.0",
+           "brain_settings": settings, "config_hash": brain_settings_digest(settings)}
 evaluate_snapshot(json.dumps(request).encode())
 for name in ("engine.executor", "engine.gateway", "engine.risk",
              "engine.journal", "execution", "MetaTrader5"):

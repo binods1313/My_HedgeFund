@@ -21,7 +21,9 @@ _REASONS = {
 
 def evaluate_snapshot(data: bytes) -> bytes:
     request = decode_request(data)
-    evaluator = Brain()
+    settings = request["brain_settings"]
+    evaluator = Brain(weights=settings["weights"],
+                      min_confidence=settings["min_confidence"])
     context = PitContext(
         ts=datetime.fromtimestamp(request["bar_open_utc"] + 900, timezone.utc),
         mode=MODE_OFFLINE_REPLAY,
@@ -40,7 +42,7 @@ def evaluate_snapshot(data: bytes) -> bytes:
     response = {
         key: request[key] for key in
         ("version", "request_id", "symbol", "bar_open_utc", "input_hash",
-         "strategy_version")
+         "strategy_version", "config_hash")
     }
     response.update(
         direction=verdict.direction if verdict.direction is not None else "HOLD",

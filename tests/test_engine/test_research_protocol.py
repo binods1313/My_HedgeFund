@@ -5,6 +5,7 @@ import pytest
 from engine.research_protocol import (
     ProtocolError,
     bars_digest,
+    brain_settings_digest,
     decode_request,
     decode_response,
 )
@@ -13,15 +14,17 @@ from engine.research_protocol import (
 def _request():
     bars = [{"time": 900, "open": 1.0, "high": 1.2, "low": 0.9,
              "close": 1.1, "tick_volume": 10}]
-    return {"version": 1, "request_id": "request-1", "symbol": "EURUSD",
+    settings = {"weights": {}, "min_confidence": 0.55}
+    return {"version": 2, "request_id": "request-1", "symbol": "EURUSD",
             "bar_open_utc": 900, "input_hash": bars_digest(bars), "bars": bars,
-            "mode": "primary", "strategy_version": "1.0.0"}
+            "mode": "primary", "strategy_version": "1.0.0",
+            "brain_settings": settings, "config_hash": brain_settings_digest(settings)}
 
 
 def _response(request):
     return {key: request[key] for key in
             ("version", "request_id", "symbol", "bar_open_utc", "input_hash",
-             "strategy_version")} | {
+             "strategy_version", "config_hash")} | {
         "direction": "BUY", "confidence": 0.8, "reasons": [], "agents": []}
 
 
@@ -39,7 +42,7 @@ def test_valid_roundtrip():
 @pytest.mark.parametrize("field,value", [
     ("symbol", "GBPUSD"), ("bar_open_utc", 1800),
     ("request_id", "other"), ("input_hash", "0" * 64),
-    ("strategy_version", "other"), ("version", 2),
+    ("strategy_version", "other"), ("version", 1), ("config_hash", "f" * 64),
 ])
 def test_response_must_match_request(field, value):
     request = _request()

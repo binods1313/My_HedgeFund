@@ -16,11 +16,11 @@ _IDENTIFIER = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
 _HASH = re.compile(r"^[0-9a-f]{64}$")
 _REQUEST_FIELDS = frozenset({
     "version", "request_id", "symbol", "bar_open_utc", "input_hash",
-    "bars", "mode", "strategy_version",
+    "bars", "mode", "strategy_version", "brain_settings", "config_hash",
 })
 _RESPONSE_FIELDS = frozenset({
     "version", "request_id", "symbol", "bar_open_utc", "input_hash",
-    "strategy_version", "direction", "confidence", "reasons", "agents",
+    "strategy_version", "config_hash", "direction", "confidence", "reasons", "agents",
 })
 _BAR_FIELDS = frozenset({"time", "open", "high", "low", "close", "tick_volume"})
 _AGENT_FIELDS = frozenset({"agent", "label", "score", "confidence"})
@@ -74,7 +74,7 @@ def _number(value, *, positive=False):
 
 
 def _identity(message):
-    if type(message["version"]) is not int or message["version"] != 1:
+    if type(message["version"]) is not int or message["version"] != 2:
         raise ProtocolError("unsupported protocol version")
     for key in ("request_id", "symbol", "strategy_version"):
         if not isinstance(message[key], str) or not _IDENTIFIER.fullmatch(message[key]):
@@ -82,8 +82,9 @@ def _identity(message):
     bar_time = message["bar_open_utc"]
     if type(bar_time) is not int or bar_time < 0 or bar_time % 900:
         raise ProtocolError("invalid M15 bar timestamp")
-    if not isinstance(message["input_hash"], str) or not _HASH.fullmatch(message["input_hash"]):
-        raise ProtocolError("invalid input hash")
+    for key in ("input_hash", "config_hash"):
+        if not isinstance(message[key], str) or not _HASH.fullmatch(message[key]):
+            raise ProtocolError(f"invalid {key}")
 
 
 def bars_digest(bars: list[dict[str, Any]]) -> str:
@@ -95,10 +96,37 @@ def bars_digest(bars: list[dict[str, Any]]) -> str:
     return hashlib.sha256(encoded).hexdigest()
 
 
+def brain_settings_digest(settings: dict[str, Any]) -> str:
+    try:
+        encoded = json.dumps(settings, sort_keys=True, separators=(",", ":"),
+                             ensure_ascii=True, allow_nan=False).encode("ascii")
+    except (TypeError, ValueError, RecursionError) as exc:
+        raise ProtocolError("invalid brain settings") from exc
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def _validate_settings(settings):
+    _fields(settings, frozenset({"weights", "min_confidence"}))
+    confidence = _number(settings["min_confidence"])
+    if not 0 <= confidence <= 1:
+        raise ProtocolError("invalid minimum confidence")
+    weights = settings["weights"]
+    if not isinstance(weights, dict) or not set(weights) <= {
+        "01", "02", "03", "04", "05", "06", "07", "08"
+    }:
+        raise ProtocolError("invalid agent weights")
+    for weight in weights.values():
+        if not 0 <= _number(weight) <= 100:
+            raise ProtocolError("invalid agent weight")
+
+
 def decode_request(data: bytes) -> dict[str, Any]:
     request = _decode(data)
     _fields(request, _REQUEST_FIELDS)
     _identity(request)
+    _validate_settings(request["brain_settings"])
+    if brain_settings_digest(request["brain_settings"]) != request["config_hash"]:
+        raise ProtocolError("brain configuration hash mismatch")
     if request["mode"] not in ("shadow", "primary"):
         raise ProtocolError("invalid mode")
     bars = request["bars"]
@@ -127,7 +155,7 @@ def decode_response(data: bytes, request: dict[str, Any]) -> dict[str, Any]:
     _fields(response, _RESPONSE_FIELDS)
     _identity(response)
     for key in ("version", "request_id", "symbol", "bar_open_utc",
-                "input_hash", "strategy_version"):
+                "input_hash", "strategy_version", "config_hash"):
         if response[key] != request[key] or type(response[key]) is not type(request[key]):
             raise ProtocolError(f"response {key} mismatch")
     if response["direction"] not in ("BUY", "SELL", "HOLD"):
