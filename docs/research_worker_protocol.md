@@ -34,7 +34,13 @@ or journal handles. The runner serves one request, then exits. The process
 fails if it is not running under the configured worker SID. The pipe accepts
 local connections only, grants the configured engine SID data access without
 the create-instance right, and grants the worker SID full pipe access. Both
-endpoints check their connected peer's process SID before exchanging data.
+endpoints check their connected peer's SID before exchanging application data.
+The client verifies the server's process SID before sending a one-byte
+handshake. After reading that byte, the server identifies the client using
+the impersonated thread token at Windows SecurityIdentification level, then
+reverts impersonation before processing any request. Handshake, token, or
+reversion failures reject the connection; no process-SID fallback is used on
+the server. Both endpoints must run this matching transport version.
 The pipe's five-second deadline starts when the server instance is created or
 the client connects. The transport is not approved for use until independent
 two-identity tests and all order-path isolation criteria pass.

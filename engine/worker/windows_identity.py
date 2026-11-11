@@ -1,4 +1,4 @@
-"""Read a Windows process's primary-token user SID.
+"""Read Windows process and impersonated-thread user SIDs.
 
 This helper alone does not authenticate a named-pipe peer. Callers must also
 establish that a live pipe belongs to the process whose token was inspected.
@@ -21,6 +21,8 @@ if sys.platform == "win32":
 
     _kernel.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
     _kernel.OpenProcess.restype = wintypes.HANDLE
+    _kernel.GetCurrentThread.argtypes = ()
+    _kernel.GetCurrentThread.restype = wintypes.HANDLE
     _kernel.GetExitCodeProcess.argtypes = (
         wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD),
     )
@@ -33,6 +35,11 @@ if sys.platform == "win32":
         wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE),
     )
     _advapi.OpenProcessToken.restype = wintypes.BOOL
+    _advapi.OpenThreadToken.argtypes = (
+        wintypes.HANDLE, wintypes.DWORD, wintypes.BOOL,
+        ctypes.POINTER(wintypes.HANDLE),
+    )
+    _advapi.OpenThreadToken.restype = wintypes.BOOL
     _advapi.GetTokenInformation.argtypes = (
         wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD,
         ctypes.POINTER(wintypes.DWORD),
@@ -56,6 +63,39 @@ def _require_running(process):
         raise IdentityError("process has exited")
 
 
+def _token_user_sid(handle):
+    size = wintypes.DWORD()
+    if _advapi.GetTokenInformation(handle, 1, None, 0, ctypes.byref(size)):
+        raise IdentityError("unexpected token information result")
+    if ctypes.get_last_error() != 122 or not size.value:
+        raise _failure("GetTokenInformation size")
+    buffer = ctypes.create_string_buffer(size.value)
+    if not _advapi.GetTokenInformation(handle, 1, buffer, size.value, ctypes.byref(size)):
+        raise _failure("GetTokenInformation")
+    sid = ctypes.cast(buffer, ctypes.POINTER(ctypes.c_void_p))[0]
+    text = wintypes.LPWSTR()
+    if not _advapi.ConvertSidToStringSidW(sid, ctypes.byref(text)):
+        raise _failure("ConvertSidToStringSidW")
+    try:
+        return text.value
+    finally:
+        _kernel.LocalFree(ctypes.cast(text, ctypes.c_void_p))
+
+
+def thread_user_sid() -> str:
+    """Return the current thread's impersonation-token SID, never the process SID."""
+    if sys.platform != "win32":
+        raise IdentityError("thread identity requires Windows")
+    handle = wintypes.HANDLE()
+    if not _advapi.OpenThreadToken(_kernel.GetCurrentThread(), 0x0008, True,
+                                   ctypes.byref(handle)):
+        raise _failure("OpenThreadToken")
+    try:
+        return _token_user_sid(handle)
+    finally:
+        _kernel.CloseHandle(handle)
+
+
 def process_user_sid(pid: int) -> str:
     """Return the user SID of a live process, or fail closed."""
     if sys.platform != "win32":
@@ -71,25 +111,9 @@ def process_user_sid(pid: int) -> str:
         if not _advapi.OpenProcessToken(process, 0x0008, ctypes.byref(handle)):
             raise _failure("OpenProcessToken")
         try:
-            size = wintypes.DWORD()
-            if _advapi.GetTokenInformation(handle, 1, None, 0, ctypes.byref(size)):
-                raise IdentityError("unexpected token information result")
-            if ctypes.get_last_error() != 122 or not size.value:
-                raise _failure("GetTokenInformation size")
-            buffer = ctypes.create_string_buffer(size.value)
-            if not _advapi.GetTokenInformation(
-                handle, 1, buffer, size.value, ctypes.byref(size)
-            ):
-                raise _failure("GetTokenInformation")
-            sid = ctypes.cast(buffer, ctypes.POINTER(ctypes.c_void_p))[0]
-            text = wintypes.LPWSTR()
-            if not _advapi.ConvertSidToStringSidW(sid, ctypes.byref(text)):
-                raise _failure("ConvertSidToStringSidW")
-            try:
-                _require_running(process)
-                return text.value
-            finally:
-                _kernel.LocalFree(ctypes.cast(text, ctypes.c_void_p))
+            identity = _token_user_sid(handle)
+            _require_running(process)
+            return identity
         finally:
             _kernel.CloseHandle(handle)
     finally:

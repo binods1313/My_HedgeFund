@@ -210,3 +210,79 @@ def test_server_rejects_mismatched_response(monkeypatch):
     with pytest.raises(ProtocolError):
         serve_once(lambda _: _encode(response))
     assert connection.writes == []
+
+
+def test_server_reverts_before_accepting_impersonated_identity(monkeypatch):
+    from engine.worker import pipe_native
+
+    actions = []
+    peer = pipe_native._Pipe(123, True)
+    monkeypatch.setattr(peer, "_read_exactly", lambda size: b"H")
+    monkeypatch.setattr(pipe_native, "_impersonate", lambda handle: actions.append("impersonate") or 1)
+    monkeypatch.setattr(pipe_native, "thread_user_sid", lambda: actions.append("sid") or "allowed")
+    monkeypatch.setattr(pipe_native, "_revert", lambda: actions.append("revert") or 1)
+    peer.authenticate("allowed")
+    assert actions == ["impersonate", "sid", "revert"]
+    assert peer._authenticated
+
+
+@pytest.mark.parametrize("sid_error,revert_ok", [(True, True), (False, False)])
+def test_impersonation_failures_never_authenticate(monkeypatch, sid_error, revert_ok):
+    from engine.worker import pipe_native
+
+    actions = []
+    peer = pipe_native._Pipe(123, True)
+    monkeypatch.setattr(peer, "_read_exactly", lambda size: b"H")
+    monkeypatch.setattr(pipe_native, "_impersonate", lambda handle: 1)
+
+    def identity():
+        if sid_error:
+            raise pipe_native.IdentityError("token failure")
+        return "allowed"
+
+    monkeypatch.setattr(pipe_native, "thread_user_sid", identity)
+    monkeypatch.setattr(pipe_native, "_revert", lambda: actions.append("revert") or revert_ok)
+    with pytest.raises(pipe_native.PipeError):
+        peer.authenticate("allowed")
+    assert actions == ["revert"]
+    assert not peer._authenticated
+
+
+def test_unauthorized_identity_is_reverted_and_cannot_read_frame(monkeypatch):
+    from engine.worker import pipe_native
+
+    actions = []
+    peer = pipe_native._Pipe(123, True)
+    monkeypatch.setattr(peer, "_read_exactly", lambda size: b"H")
+    monkeypatch.setattr(pipe_native, "_impersonate", lambda handle: 1)
+    monkeypatch.setattr(pipe_native, "thread_user_sid", lambda: "wrong")
+    monkeypatch.setattr(pipe_native, "_revert", lambda: actions.append("revert") or 1)
+    with pytest.raises(pipe_native.PipeError, match="unauthorized pipe peer"):
+        peer.authenticate("allowed")
+    assert actions == ["revert"]
+    with pytest.raises(pipe_native.PipeError, match="not been authenticated"):
+        peer.read_frame()
+
+
+def test_bad_handshake_never_impersonates_or_authenticates(monkeypatch):
+    from engine.worker import pipe_native
+
+    peer = pipe_native._Pipe(123, True)
+    monkeypatch.setattr(peer, "_read_exactly", lambda size: b"X")
+    monkeypatch.setattr(pipe_native, "_impersonate", lambda handle: pytest.fail("impersonated"))
+    with pytest.raises(pipe_native.PipeError, match="invalid authentication handshake"):
+        peer.authenticate("allowed")
+    assert not peer._authenticated
+
+
+def test_impersonation_failure_never_falls_back_to_process_identity(monkeypatch):
+    from engine.worker import pipe_native
+
+    peer = pipe_native._Pipe(123, True)
+    monkeypatch.setattr(peer, "_read_exactly", lambda size: b"H")
+    monkeypatch.setattr(pipe_native, "_impersonate", lambda handle: 0)
+    monkeypatch.setattr(pipe_native, "process_user_sid", lambda pid: pytest.fail("fallback"))
+    monkeypatch.setattr(pipe_native, "_revert", lambda: pytest.fail("not impersonating"))
+    with pytest.raises(pipe_native.PipeError, match="ImpersonateNamedPipeClient"):
+        peer.authenticate("allowed")
+    assert not peer._authenticated

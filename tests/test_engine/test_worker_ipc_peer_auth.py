@@ -90,6 +90,7 @@ def test_worker_rejects_worker_identity_as_client():
 
     handle = _retry_missing_server(connect)
     try:
+        pipe_native._Pipe(handle, False)._write_all(b"H")
         thread.join(6)
         assert not thread.is_alive()
         assert len(errors) == 1
@@ -117,9 +118,8 @@ def test_engine_rejects_engine_identity_as_server():
                 peer = pipe_native._Pipe(handle, True)
                 ready.set()
                 peer.accept()
-                peer.authenticate(ENGINE_SID)
                 with pytest.raises(pipe_native.PipeError):
-                    peer.read_frame()
+                    peer._read_exactly(1)
             finally:
                 pipe_native._close(handle)
         except Exception as exc:

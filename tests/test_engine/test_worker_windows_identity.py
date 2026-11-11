@@ -6,7 +6,7 @@ import pytest
 
 pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="Windows identity API")
 
-from engine.worker.windows_identity import IdentityError, process_user_sid
+from engine.worker.windows_identity import IdentityError, process_user_sid, thread_user_sid
 
 
 def _current_sid():
@@ -40,3 +40,8 @@ def test_exited_process_cannot_authenticate():
     child.wait(timeout=10)
     with pytest.raises(IdentityError):
         process_user_sid(child.pid)
+
+
+def test_thread_without_impersonation_token_fails_closed():
+    with pytest.raises(IdentityError, match="OpenThreadToken"):
+        thread_user_sid()

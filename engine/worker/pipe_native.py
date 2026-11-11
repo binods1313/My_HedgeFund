@@ -13,11 +13,12 @@ from engine.worker.frames import HEADER_BYTES, payload_size
 from engine.worker.pipe_security import (
     ENGINE_PIPE_ACCESS, ENGINE_SID, WORKER_SID, pipe_security_attributes,
 )
-from engine.worker.windows_identity import IdentityError, process_user_sid
+from engine.worker.windows_identity import IdentityError, process_user_sid, thread_user_sid
 
 PIPE_NAME = r"\\.\pipe\HedgeFundResearchV2"
 TIMEOUT_SECONDS = 5.0
 INVALID_HANDLE = ctypes.c_void_p(-1).value
+_AUTH_HELLO = b"H"
 
 
 class PipeError(RuntimeError):
@@ -36,6 +37,7 @@ class _Overlapped(ctypes.Structure):
 
 if sys.platform == "win32":
     _kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    _advapi = ctypes.WinDLL("advapi32", use_last_error=True)
 
     def _api(name, restype, *args):
         function = getattr(_kernel, name)
@@ -70,10 +72,14 @@ if sys.platform == "win32":
     _cancel = _api("CancelIoEx", wintypes.BOOL, wintypes.HANDLE,
                    ctypes.POINTER(_Overlapped))
     _close = _api("CloseHandle", wintypes.BOOL, wintypes.HANDLE)
-    _client_pid = _api("GetNamedPipeClientProcessId", wintypes.BOOL,
-                       wintypes.HANDLE, ctypes.POINTER(wintypes.ULONG))
     _server_pid = _api("GetNamedPipeServerProcessId", wintypes.BOOL,
                        wintypes.HANDLE, ctypes.POINTER(wintypes.ULONG))
+    _impersonate = _advapi.ImpersonateNamedPipeClient
+    _impersonate.argtypes = (wintypes.HANDLE,)
+    _impersonate.restype = wintypes.BOOL
+    _revert = _advapi.RevertToSelf
+    _revert.argtypes = ()
+    _revert.restype = wintypes.BOOL
 
 
 def _failure(operation: str) -> PipeError:
@@ -134,16 +140,31 @@ class _Pipe:
                         pipe_connected=True)
 
     def authenticate(self, expected_sid: str):
-        pid = wintypes.ULONG()
-        lookup = _client_pid if self._server else _server_pid
-        if not lookup(self._handle, ctypes.byref(pid)):
-            raise _failure("GetNamedPipe peer process id")
-        try:
-            identity = process_user_sid(pid.value)
-        except IdentityError as exc:
-            raise PipeError("cannot identify pipe peer") from exc
+        if self._server:
+            if self._read_exactly(1) != _AUTH_HELLO:
+                raise PipeError("invalid authentication handshake")
+            if not _impersonate(self._handle):
+                raise _failure("ImpersonateNamedPipeClient")
+            try:
+                try:
+                    identity = thread_user_sid()
+                except IdentityError as exc:
+                    raise PipeError("cannot identify pipe peer") from exc
+            finally:
+                if not _revert():
+                    raise _failure("RevertToSelf")
+        else:
+            pid = wintypes.ULONG()
+            if not _server_pid(self._handle, ctypes.byref(pid)):
+                raise _failure("GetNamedPipe peer process id")
+            try:
+                identity = process_user_sid(pid.value)
+            except IdentityError as exc:
+                raise PipeError("cannot identify pipe peer") from exc
         if identity != expected_sid:
             raise PipeError("unauthorized pipe peer")
+        if not self._server:
+            self._write_all(_AUTH_HELLO)
         self._authenticated = True
 
     def _require_authenticated(self):
@@ -172,6 +193,9 @@ class _Pipe:
 
     def write_frame(self, data: bytes):
         self._require_authenticated()
+        self._write_all(data)
+
+    def _write_all(self, data: bytes):
         view = memoryview(data)
         while view:
             buf = ctypes.create_string_buffer(view.tobytes())
