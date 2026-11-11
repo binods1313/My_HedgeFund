@@ -618,12 +618,28 @@ class LiveExecutor(Executor):
 
         if result.ok:
             if self.journal:
-                self.journal.upsert_position(
-                    ticket=result.ticket, symbol=request.symbol,
-                    side=request.side, volume=request.volume,
-                    price_open=price, price_current=price, sl=request.sl,
-                    tp=request.tp, profit=0.0, magic=request.magic,
-                )
+                with self.journal.transaction():
+                    self.journal.upsert_position(
+                        ticket=result.ticket, symbol=request.symbol,
+                        side=request.side, volume=request.volume,
+                        price_open=price, price_current=price, sl=request.sl,
+                        tp=request.tp, profit=0.0, magic=request.magic,
+                    )
+                    now = utc_now_iso()
+                    self.journal.execute(
+                        "INSERT INTO trades (ticket, symbol, side, volume, entry_price, "
+                        "sl, tp, status, magic, broker, ts, updated_at) "
+                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        (result.ticket, request.symbol, request.side, request.volume,
+                         price, request.sl, request.tp, TRADE_OPEN, request.magic,
+                         "MT5", now, now),
+                    )
+                    self.journal.log_event(
+                        "trade", "live order filled", source="executor",
+                        context={"ticket": result.ticket, "symbol": request.symbol,
+                                 "price": price,
+                                 "decision_id": risk_approved.decision_id},
+                    )
             return ExecutionResult(ok=True, status=TRADE_OPEN,
                                    ticket=result.ticket, price=price,
                                    mode=MODE_LIVE, message=result.comment)
@@ -639,10 +655,11 @@ class LiveExecutor(Executor):
         # Closing is permitted even while halted: it reduces risk.
         result = self.gateway.close_position(ticket)
         if result.ok and self.journal:
-            self.journal.delete_position(int(ticket))
-            self.journal.execute(
-                "UPDATE trades SET status = ?, updated_at = ? WHERE ticket = ?",
-                (TRADE_CLOSED, utc_now_iso(), int(ticket)))
+            with self.journal.transaction():
+                self.journal.delete_position(int(ticket))
+                self.journal.execute(
+                    "UPDATE trades SET status = ?, updated_at = ? WHERE ticket = ?",
+                    (TRADE_CLOSED, utc_now_iso(), int(ticket)))
         return ExecutionResult(
             ok=result.ok, status=TRADE_CLOSED if result.ok else "REJECTED",
             ticket=int(ticket), mode=MODE_LIVE,
