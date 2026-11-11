@@ -272,7 +272,8 @@ def test_concurrent_dispatch_consumes_one_token_once(tmp_path):
 
 
 def test_fake_live_broker_rejection_requires_new_human_approval(tmp_path):
-    from engine.executor import LiveExecutor
+    from engine.account_guard import Fingerprint
+    from engine.executor import DemoExecutionBoundary, LiveExecutor
     from engine.gateway import OrderOutcome, OrderResult, Resolution
 
     journal, gateway, _, request, approval = _approved_order(tmp_path)
@@ -284,7 +285,12 @@ def test_fake_live_broker_rejection_requires_new_human_approval(tmp_path):
                            comment="rejected")
 
     gateway.send_order = reject
-    executor = LiveExecutor(journal=journal, gateway=gateway, live_confirmed=True)
+    gateway.account_info = lambda: SimpleNamespace(
+        login=123, server="Demo", currency="USD", trade_mode=0)
+    boundary = DemoExecutionBoundary(
+        Fingerprint(login=123, server="Demo", currency="USD"), gateway)
+    executor = LiveExecutor(journal=journal, gateway=gateway, live_confirmed=True,
+                            demo_boundary=boundary)
     assert not executor.submit(request, approval).ok
     with pytest.raises(ExecutionRejected):
         executor.submit(request, approval)

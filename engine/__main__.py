@@ -45,7 +45,7 @@ from engine.config import (
     read_mt5_credentials,
 )
 from engine.equity import EquityTracker, broker_today, validate_server_epoch
-from engine.executor import ExecutionRejected, build_executor
+from engine.executor import DemoExecutionBoundary, ExecutionRejected, build_executor
 from engine.gateway import Gateway
 from engine.journal import Journal, resolve_db_path
 from engine.keys import keyring
@@ -969,11 +969,20 @@ def build_engine(*, config_path: Path | str | None = None,
             return None
         return gateway.symbol_info_tick(symbol)
 
+    demo_boundary = (
+        DemoExecutionBoundary(guard.fingerprint, gateway)
+        if startup_verified and guard.configured.login is not None
+        and guard.configured.server else None
+    )
+    if demo_boundary is not None:
+        gateway.bind_demo_boundary(demo_boundary, lambda: state_machine.state)
+
     try:
         executor = build_executor(
             config.mode, journal=journal, gateway=gateway,
             state=state_machine.state, tick_provider=tick_provider,
             live_confirmed=live_confirmed,
+            demo_boundary=demo_boundary,
         )
     except ExecutionRejected as exc:
         gateway.stop()

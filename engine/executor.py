@@ -28,6 +28,7 @@ from typing import Any
 
 from engine.gateway import Gateway, OrderOutcome, OrderResult
 from engine.config import STRATEGY_VERSION
+from engine.account_guard import Fingerprint, fingerprint_from_account
 from engine.journal import (
     ApprovalTokenError,
     HumanApprovalToken,
@@ -87,6 +88,41 @@ LIVE_CONFIRMATION_PHRASE = "ENABLE LIVE TRADING"
 
 class ExecutionRejected(RuntimeError):
     """An order was refused before submission."""
+
+
+@dataclass(frozen=True)
+class DemoExecutionBoundary:
+    expected_fingerprint: Fingerprint
+    gateway: Gateway
+
+    def verify(self) -> None:
+        expected = self.expected_fingerprint
+        if (expected is None or type(expected.login) is not int or expected.login <= 0
+                or not isinstance(expected.server, str) or not expected.server.strip()
+                or not isinstance(expected.currency, str) or not expected.currency.strip()):
+            raise ExecutionRejected("DEMO boundary: incomplete expected fingerprint")
+        if self.gateway is None:
+            raise ExecutionRejected("DEMO boundary: account gateway unavailable")
+        try:
+            account = self.gateway.account_info()
+        except (RuntimeError, OSError, TimeoutError) as exc:
+            raise ExecutionRejected("DEMO boundary: account unavailable") from exc
+        if account is None:
+            raise ExecutionRejected("DEMO boundary: account unavailable")
+        mode = getattr(account, "trade_mode", None)
+        if type(mode) is not int or mode != 0:
+            raise ExecutionRejected("DEMO boundary: non-demo or unknown trade mode")
+        actual = fingerprint_from_account(account)
+        if (type(actual.login) is not int or actual.login <= 0
+                or not isinstance(actual.server, str) or not actual.server.strip()
+                or not isinstance(actual.currency, str) or not actual.currency.strip()):
+            raise ExecutionRejected("DEMO boundary: incomplete account fingerprint")
+        try:
+            matches = expected.matches(actual)
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise ExecutionRejected("DEMO boundary: invalid account fingerprint") from exc
+        if not matches:
+            raise ExecutionRejected("DEMO boundary: account fingerprint mismatch")
 
 
 @dataclass(frozen=True)
@@ -588,6 +624,7 @@ class LiveExecutor(Executor):
     gateway: Gateway | None = None
     state: str | None = None
     live_confirmed: bool = False
+    demo_boundary: DemoExecutionBoundary | None = None
 
     def __post_init__(self):
         if self.mode == MODE_LIVE and not self.live_confirmed:
@@ -595,6 +632,11 @@ class LiveExecutor(Executor):
                 "LIVE mode requires live_confirmed=True in addition to the "
                 "config flag. A flag alone must never enable live trading."
             )
+
+    def _check_demo_boundary(self) -> None:
+        if self.demo_boundary is None or self.demo_boundary.gateway is not self.gateway:
+            raise ExecutionRejected("DEMO boundary: missing or mismatched gateway")
+        self.demo_boundary.verify()
 
     def prepare_order(self, symbol: str, side: str, volume: float, sl: float,
                       tp: float | None = None, comment: str = "",
@@ -643,8 +685,14 @@ class LiveExecutor(Executor):
             "comment": request.comment,
             "magic": request.magic,
         }
+        self._check_demo_boundary()
         result: OrderResult = self.gateway.send_order(payload)
 
+        if result.must_halt and result.outcome is OrderOutcome.NOT_EXECUTED:
+            return ExecutionResult(
+                ok=False, status="REJECTED", mode=MODE_LIVE,
+                resolution=result.resolution.value, message=result.comment,
+            )
         if result.must_halt:
             self._log("executor", "order outcome UNKNOWN; halting",
                       severity="ERROR",
@@ -695,6 +743,7 @@ class LiveExecutor(Executor):
         if self.gateway is None:
             raise ExecutionRejected("LiveExecutor has no gateway")
         # Closing is permitted even while halted: it reduces risk.
+        self._check_demo_boundary()
         result = self.gateway.close_position(ticket)
         if result.ok and self.journal:
             with self.journal.transaction():
@@ -710,7 +759,8 @@ class LiveExecutor(Executor):
 
 def build_executor(mode: str, *, journal=None, gateway=None, state: str | None = None,
                    tick_provider=None, live_confirmed: bool = False,
-                   live_guard: "LiveGuard | None" = None) -> Executor:
+                   live_guard: "LiveGuard | None" = None,
+                   demo_boundary: DemoExecutionBoundary | None = None) -> Executor:
     """Construct the executor for `mode`.
 
     PAPER is the default and requires nothing extra. LIVE requires both the
@@ -730,5 +780,6 @@ def build_executor(mode: str, *, journal=None, gateway=None, state: str | None =
                 "not been supplied."
             )
         return LiveExecutor(journal=journal, gateway=gateway, state=state,
-                            live_confirmed=True, live_guard=live_guard)
+                            live_confirmed=True, live_guard=live_guard,
+                            demo_boundary=demo_boundary)
     raise ExecutionRejected(f"unknown mode {mode!r}; expected PAPER or LIVE")

@@ -1,6 +1,15 @@
 import MetaTrader5 as mt5
 
 
+def _send_demo_order(request: dict, *, journal_path=None):
+    """Dispatch through the journal-bound demo gate."""
+    from engine.config import load_engine_config
+    from engine.gateway import guarded_demo_send_from_path
+
+    path = journal_path if journal_path is not None else load_engine_config().db_path
+    return guarded_demo_send_from_path(mt5, request, path)
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # Account-mode guard
 # ─────────────────────────────────────────────────────────────────────────────
@@ -77,7 +86,7 @@ def get_open_positions() -> list:
     return pos_list
 
 
-def close_position(ticket: int) -> dict:
+def close_position(ticket: int, *, journal_path=None) -> dict:
     """Closes a specific open position by ticket."""
     # Closing is still an order. On a live account this module does not act.
     demo_ok, demo_reason = require_demo_account()
@@ -118,7 +127,11 @@ def close_position(ticket: int) -> dict:
         "type_filling": filling,
     }
 
-    result = mt5.order_send(request)
+    from engine.executor import ExecutionRejected
+    try:
+        result = _send_demo_order(request, journal_path=journal_path)
+    except ExecutionRejected as exc:
+        return {"success": False, "status": "REFUSED", "message": str(exc), "ticket": None}
     if result is None:
         return {"success": False, "message": f"Close failed. Error: {mt5.last_error()}"}
     if result.retcode != mt5.TRADE_RETCODE_DONE:
@@ -341,7 +354,11 @@ def execute_trade(symbol: str, decision: str, lot_size: float = 0.01, sl_pips: f
         err = mt5.last_error() if check is None else f"Code {check.retcode}: {check.comment}"
         return _reject(f"Pre-flight check failed: {err}")
 
-    result = mt5.order_send(request)
+    from engine.executor import ExecutionRejected
+    try:
+        result = _send_demo_order(request)
+    except ExecutionRejected as exc:
+        return _reject(str(exc))
     if result is None:
         return {
             "success": False,

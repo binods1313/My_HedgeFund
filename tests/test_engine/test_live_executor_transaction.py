@@ -4,7 +4,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from engine.executor import ExecutionRejected, LiveExecutor
+from engine.account_guard import Fingerprint
+from engine.executor import DemoExecutionBoundary, ExecutionRejected, LiveExecutor
 from engine.gateway import OrderOutcome, OrderResult, Resolution
 from engine.journal import Journal
 from test_engine.approval_support import bound_approval
@@ -17,6 +18,9 @@ class FakeGateway:
 
     def symbol_info_tick(self, symbol):
         return SimpleNamespace(bid=1.1, ask=1.1001)
+
+    def account_info(self):
+        return SimpleNamespace(login=123, server="Demo", currency="USD", trade_mode=0)
 
     def send_order(self, payload):
         self.sent.append(payload)
@@ -41,7 +45,10 @@ def gateway():
 
 @pytest.fixture
 def executor(journal, gateway):
-    return LiveExecutor(journal=journal, gateway=gateway, live_confirmed=True)
+    boundary = DemoExecutionBoundary(
+        Fingerprint(login=123, server="Demo", currency="USD"), gateway)
+    return LiveExecutor(journal=journal, gateway=gateway, live_confirmed=True,
+                        demo_boundary=boundary)
 
 
 def submit(executor):

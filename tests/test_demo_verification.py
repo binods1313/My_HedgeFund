@@ -146,10 +146,21 @@ dv.data_engine_classify = None  # populated below
 
 
 @pytest.fixture(autouse=True)
-def _wire_real_classifier():
+def _wire_real_classifier(monkeypatch, tmp_path):
     from data_engine import _classify_symbol
+    import engine.gateway as gateway
+    from engine.journal import Journal
+
+    journal = Journal(tmp_path / "demo-guard.db")
+    journal.set_account_fingerprint(
+        login=1234567, server="MetaQuotes-Demo", currency="USD")
+    journal.set_state("IDLE")
+    monkeypatch.setattr(
+        gateway, "guarded_demo_send_from_path",
+        lambda mt5, request, path: gateway.guarded_demo_send(mt5, request, journal))
     dv.data_engine_classify = _classify_symbol
     yield
+    journal.close()
 
 
 def _normalize_lot(raw, info):

@@ -584,6 +584,10 @@ def check_demo_account_mode(mt5_mod, log: CheckLog) -> bool:
 
 def check_demo_order(mt5_mod, normalize_lot, log: CheckLog):
     """Place one real demo order and close it in a finally block."""
+    from engine.config import load_engine_config
+    from engine.executor import ExecutionRejected
+    from engine.gateway import guarded_demo_send_from_path
+
     print(section("DEMO ORDER"))
 
     # Re-check the account mode here as well, immediately before ordering.
@@ -649,7 +653,13 @@ def check_demo_order(mt5_mod, normalize_lot, log: CheckLog):
             print(f"  {FAIL:6s} order_check failed (retcode={check_code})")
             return
 
-        result = mt5_mod.order_send(request)
+        try:
+            result = guarded_demo_send_from_path(
+                mt5_mod, request, load_engine_config().db_path)
+        except ExecutionRejected as exc:
+            log.fail("demo order", str(exc))
+            print(f"  {FAIL:6s} demo boundary - {exc}")
+            return
         if result is None:
             log.fail("demo order", f"order_send returned None: {mt5_mod.last_error()}")
             print(f"  {FAIL:6s} order_send returned None: {mt5_mod.last_error()}")
@@ -685,7 +695,8 @@ def check_demo_order(mt5_mod, normalize_lot, log: CheckLog):
                         "type_time": mt5_mod.ORDER_TIME_GTC,
                         "type_filling": filling,
                     }
-                    close_result = mt5_mod.order_send(close_request)
+                    close_result = guarded_demo_send_from_path(
+                        mt5_mod, close_request, load_engine_config().db_path)
                     code = close_result.retcode if close_result is not None else None
                     log.ok("demo order closed", f"retcode={code}")
                     print(f"  {OK:6s} position closed, retcode={code}")

@@ -24,6 +24,7 @@ from __future__ import annotations
 import queue
 import threading
 import time
+import types
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Callable
@@ -31,6 +32,50 @@ from typing import Any, Callable
 DEFAULT_CALL_TIMEOUT = 10.0
 DEFAULT_BACKOFF = (1, 2, 4, 8, 16, 30)
 DEFAULT_ORDER_LOOKBACK = 120
+
+
+def guarded_demo_send(mt5, request: dict, journal):
+    """Dispatch a legacy order using the journal's fingerprint and state."""
+    from engine.account_guard import Fingerprint
+    from engine.executor import DemoExecutionBoundary, ExecutionRejected
+    from engine.journal import (
+        STATE_IDLE, STATE_SCANNING, STATE_ANALYZING, STATE_VALIDATING,
+        STATE_EXECUTING, STATE_MONITORING,
+    )
+
+    stored = journal.get_account_fingerprint()
+    state = journal.get_state()
+    if not stored:
+        raise ExecutionRejected("DEMO boundary: journal fingerprint unavailable")
+    if not state or state.get("state") not in (
+        STATE_IDLE, STATE_SCANNING, STATE_ANALYZING, STATE_VALIDATING,
+        STATE_EXECUTING, STATE_MONITORING,
+    ):
+        raise ExecutionRejected("DEMO boundary: engine state blocks orders")
+    expected = Fingerprint(
+        login=stored.get("login"), server=stored.get("server"),
+        currency=stored.get("currency"))
+    DemoExecutionBoundary(expected, mt5).verify()
+    return mt5.order_send(request)
+
+
+def guarded_demo_send_from_path(mt5, request: dict, path):
+    from pathlib import Path
+    import sqlite3
+    from engine.executor import ExecutionRejected
+    from engine.journal import Journal, SchemaTooNew, SchemaTooOld
+
+    path = Path(path)
+    if not path.is_file():
+        raise ExecutionRejected("DEMO boundary: journal unavailable")
+    try:
+        journal = Journal(path, migrate=False)
+        try:
+            return guarded_demo_send(mt5, request, journal)
+        finally:
+            journal.close()
+    except (OSError, sqlite3.Error, SchemaTooOld, SchemaTooNew) as exc:
+        raise ExecutionRejected("DEMO boundary: journal unavailable or invalid") from exc
 
 
 class GatewayError(RuntimeError):
@@ -161,6 +206,8 @@ class Gateway:
         self._stop = threading.Event()
         self._connect_lock = threading.Lock()
         self._subscriber = None
+        self._demo_boundary = None
+        self._execution_state = None
 
     # -- lifecycle -------------------------------------------------------
 
@@ -305,11 +352,18 @@ class Gateway:
 
     def call(self, name: str, fn: Callable, *args, timeout: float | None = None,
              **kwargs) -> Any:
-        """Run an arbitrary callable on the owner thread.
-
-        Used for reads: account_info, symbol_info, positions_get and so on. An
-        order submission must go through send_order() so reconciliation runs.
-        """
+        """Run an approved MT5 non-order operation on the owner thread."""
+        allowed = {
+            "account_info", "history_orders_get", "positions_get",
+            "symbol_info", "symbol_info_tick", "symbol_select",
+        }
+        expected = getattr(self._mt5_or_raise(), name, None) if name in allowed else None
+        matching_method = (
+            isinstance(fn, types.MethodType) and isinstance(expected, types.MethodType)
+            and fn.__self__ is expected.__self__ and fn.__func__ is expected.__func__
+        )
+        if expected is None or (fn is not expected and not matching_method):
+            raise GatewayError("gateway call requires an approved MT5 operation")
         return self._submit(name, fn, *args, timeout=timeout, **kwargs)
 
     # -- connection ------------------------------------------------------
@@ -393,6 +447,33 @@ class Gateway:
 
     # -- order submission with reconciliation ---------------------------
 
+    def bind_demo_boundary(self, boundary, state_provider: Callable[[], str]) -> None:
+        """Bind the verified account and current engine state to this gateway."""
+        if boundary.gateway is not self:
+            raise ValueError("demo boundary belongs to a different gateway")
+        self._demo_boundary = boundary
+        self._execution_state = state_provider
+
+    def _checked_order_send(self, request: dict):
+        # This runs on the MT5 owner thread, immediately before order_send.
+        from engine.executor import DemoExecutionBoundary, ExecutionRejected
+        from engine.journal import (
+            STATE_IDLE, STATE_SCANNING, STATE_ANALYZING, STATE_VALIDATING,
+            STATE_EXECUTING, STATE_MONITORING,
+        )
+
+        boundary = self._demo_boundary
+        if boundary is None or self._execution_state is None:
+            raise ExecutionRejected("DEMO boundary: gateway not bound")
+        if self._execution_state() not in (
+            STATE_IDLE, STATE_SCANNING, STATE_ANALYZING, STATE_VALIDATING,
+            STATE_EXECUTING, STATE_MONITORING,
+        ):
+            raise ExecutionRejected("DEMO boundary: engine state blocks orders")
+        mt5 = self._mt5_or_raise()
+        DemoExecutionBoundary(boundary.expected_fingerprint, mt5).verify()
+        return mt5.order_send(request)
+
     def send_order(self, request: dict) -> OrderResult:
         """Submit an order, reconciling if the call times out.
 
@@ -401,6 +482,8 @@ class Gateway:
         never retries on its own: a blind retry after a timeout is how duplicate
         positions appear.
         """
+        from engine.executor import ExecutionRejected
+
         if not self.status.connected:
             return OrderResult(
                 outcome=OrderOutcome.NOT_EXECUTED,
@@ -412,7 +495,7 @@ class Gateway:
         request.setdefault("magic", self.magic)
 
         try:
-            result = self._submit("order_send", self._mt5_or_raise().order_send, request,
+            result = self._submit("order_send", self._checked_order_send, request,
                                   timeout=self.call_timeout)
         except MT5Timeout:
             return self._reconcile_after_timeout(request)
@@ -420,6 +503,12 @@ class Gateway:
             return OrderResult(
                 outcome=OrderOutcome.NOT_EXECUTED,
                 resolution=Resolution.RETRY_SAFE,
+                comment=str(exc),
+            )
+        except ExecutionRejected as exc:
+            return OrderResult(
+                outcome=OrderOutcome.NOT_EXECUTED,
+                resolution=Resolution.HALT,
                 comment=str(exc),
             )
         except Exception as exc:   # noqa: BLE001
@@ -788,7 +877,7 @@ class Gateway:
                 }
             return {"symbols": views}
 
-        return self.call("snapshot", _read)
+        return self._submit("snapshot", _read)
 
     def read_history(self, symbol: str, count: int = 300,
                      timeframe: int | None = None) -> "pd.DataFrame | None":
@@ -819,7 +908,7 @@ class Gateway:
             return df
 
         try:
-            return self.call("read_history", _read)
+            return self._submit("read_history", _read)
         except (NotConnected, GatewayError):
             return None
 

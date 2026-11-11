@@ -82,6 +82,13 @@ def make_gateway(mt5, journal, **kwargs):
                   mt5_module=mt5, journal=journal)
     params.update(kwargs)
     gw = Gateway(**params)
+    from engine.account_guard import Fingerprint
+    from engine.executor import DemoExecutionBoundary
+    gw.bind_demo_boundary(
+        DemoExecutionBoundary(
+            Fingerprint(login=TEST_LOGIN, server=TEST_SERVER, currency="EUR"), gw),
+        lambda: "IDLE",
+    )
     gw.start()
     # Ask the OWNER THREAD to connect. Calling _ensure_connected() from here
     # would run initialize() on this thread, defeating the single-thread design.

@@ -171,7 +171,7 @@ class FakeMT5(types.ModuleType):
 
 
 @pytest.fixture
-def fake_mt5(monkeypatch):
+def fake_mt5(monkeypatch, tmp_path):
     """Install a fake mt5 module into both execution and data_engine."""
     fake = FakeMT5(
         symbols={
@@ -193,7 +193,18 @@ def fake_mt5(monkeypatch):
     )
     monkeypatch.setattr(execution, "mt5", fake)
     monkeypatch.setattr(data_engine, "mt5", fake)
-    return fake
+    from engine.gateway import guarded_demo_send
+    from engine.journal import Journal
+    import engine.gateway as gateway
+    journal = Journal(tmp_path / "demo-guard.db")
+    journal.set_account_fingerprint(
+        login=999999999, server="MetaQuotes-Demo", currency="EUR")
+    journal.set_state("IDLE")
+    monkeypatch.setattr(
+        gateway, "guarded_demo_send_from_path",
+        lambda mt5, request, path: guarded_demo_send(mt5, request, journal))
+    yield fake
+    journal.close()
 
 
 # ─────────────────────────────────────────────────────────────────────────────
