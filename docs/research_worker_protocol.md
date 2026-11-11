@@ -79,10 +79,26 @@ that the client refuses a server with the engine SID before sending data.
 
 For the positive test, start
 `test_engine_authenticates_real_worker_peer` under the engine identity with
-`HF_IPC_TEST_ROLE=engine-positive`, then within 20 seconds start
+`HF_IPC_TEST_ROLE=engine-positive`, then within 90 seconds start
 `test_worker_accepts_real_engine_peer` under the worker identity with
 `HF_IPC_TEST_ROLE=worker-positive`. Both processes must pass. These tests use
 a synthetic snapshot and advisory response only. They do not prove denial of
 an unrelated third SID or broker/network capabilities; those require separate
 administrator evidence. A skipped test or a single-identity test is not
 evidence that the two-identity exchange passed.
+
+Run both pytest commands with `-s` so UTC timestamps, process and session IDs,
+the exact pipe name, and raw Windows error codes are visible. The client reports
+retryable `CreateFile` errors approximately once per second; access-denied
+and other non-retryable errors fail immediately. The worker logs when the pipe
+has been created and its five-second accept deadline starts, and logs timeout
+or authentication failures. Compare the timestamps: an `ERROR_FILE_NOT_FOUND`
+outside the interval when the worker is listening does not establish a
+cross-session namespace issue. Session IDs alone do not prove the cause.
+
+The descriptor test checks its exact two ACEs; an additional Windows
+`AccessCheck` test uses the real engine token against the same DACL and checks
+that the requested client access is granted and create-instance access is
+denied. That check does not establish that the pipe was visible or open when
+`CreateFile` ran. Do not change the DACL, namespace, worker privileges, or
+launch model on the assumption that session isolation caused a failure.

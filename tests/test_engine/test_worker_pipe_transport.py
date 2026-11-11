@@ -286,3 +286,13 @@ def test_impersonation_failure_never_falls_back_to_process_identity(monkeypatch)
     with pytest.raises(pipe_native.PipeError, match="ImpersonateNamedPipeClient"):
         peer.authenticate("allowed")
     assert not peer._authenticated
+
+
+def test_native_failure_preserves_raw_windows_error(monkeypatch):
+    from engine.worker import pipe_native
+
+    monkeypatch.setattr(pipe_native.ctypes, "get_last_error", lambda: 5)
+    error = pipe_native._failure("CreateFile")
+    assert error.operation == "CreateFile"
+    assert error.winerror == 5
+    assert str(error) == "CreateFile failed: Windows error 5"

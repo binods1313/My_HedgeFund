@@ -24,6 +24,12 @@ _AUTH_HELLO = b"H"
 class PipeError(RuntimeError):
     """Pipe or peer authentication failure."""
 
+    def __init__(self, message: str, *, operation: str | None = None,
+                 winerror: int | None = None):
+        super().__init__(message)
+        self.operation = operation
+        self.winerror = winerror
+
 
 class _Overlapped(ctypes.Structure):
     _fields_ = [
@@ -83,7 +89,9 @@ if sys.platform == "win32":
 
 
 def _failure(operation: str) -> PipeError:
-    return PipeError(f"{operation} failed: Windows error {ctypes.get_last_error()}")
+    error = ctypes.get_last_error()
+    return PipeError(f"{operation} failed: Windows error {error}",
+                     operation=operation, winerror=error)
 
 
 def _local_identity(expected: str) -> None:
