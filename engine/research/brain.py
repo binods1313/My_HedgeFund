@@ -501,7 +501,7 @@ def build_brain_strategy(config, journal=None, brain=None):
                 if journal is not None else None)),
         )
 
-    from engine.strategy import Block, Signal
+    from engine.signal_types import Block, Signal
 
     def strategy(symbol: str, df) -> Signal:
         verdict = brain.evaluate(symbol, df)

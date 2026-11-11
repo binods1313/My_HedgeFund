@@ -9,7 +9,7 @@ import pandas as pd
 
 from engine.research.brain import Brain
 from engine.research.pit import MODE_OFFLINE_REPLAY, PitContext
-from engine.research_protocol import decode_request, decode_response
+from engine.worker.protocol_validation import decode_request, decode_response
 
 _REASONS = {
     "no usable agent verdicts": "NO_USABLE_AGENTS",

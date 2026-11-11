@@ -2,7 +2,7 @@
 
 from collections.abc import Callable
 
-from engine.research_protocol import decode_response
+from engine.worker.protocol_validation import decode_response
 from engine.worker.frames import decode_request_frame, frame
 from engine.worker.pipe_native import open_server
 from engine.worker.pipe_security import ENGINE_SID

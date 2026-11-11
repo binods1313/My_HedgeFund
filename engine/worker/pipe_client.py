@@ -1,6 +1,6 @@
 """Client API for the research worker pipe."""
 
-from engine.research_protocol import decode_request
+from engine.worker.protocol_validation import decode_request
 from engine.worker.frames import decode_response_frame, frame
 from engine.worker.pipe_native import open_client
 from engine.worker.pipe_security import WORKER_SID

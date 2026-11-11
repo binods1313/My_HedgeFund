@@ -5,7 +5,7 @@ from __future__ import annotations
 import struct
 from typing import Any
 
-from engine.research_protocol import (
+from engine.worker.protocol_validation import (
     MAX_MESSAGE_BYTES,
     ProtocolError,
     decode_request,

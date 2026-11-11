@@ -3,6 +3,9 @@
 Protocol version 2 extends the existing JSON contract with `brain_settings`
 and `config_hash`. Version 1 messages are rejected; there is no version
 fallback. `strategy_version` remains a separate required identifier.
+The data-only validator lives in `engine.worker.protocol_validation`; the old
+`engine.research_protocol` import remains as a compatibility re-export.
+Execution-facing imports use the new path, not the research package.
 
 `brain_settings` contains exactly `weights` and `min_confidence`. Weights are
 an object keyed by agent IDs `01` through `08`, with finite numeric values
