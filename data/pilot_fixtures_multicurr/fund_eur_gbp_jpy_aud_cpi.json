@@ -1,0 +1,73 @@
+{
+  "meta": {
+    "source": "multicurrency pilot (phase 2 ext)",
+    "collected_at_utc": "2026-11-10T07:21:58.114753+00:00",
+    "note": "COT/fund real; news verified subset (USD official, JPY via cited official BoJ date); EUR/GBP/AUD news pending licensed archive"
+  },
+  "records": [
+    {
+      "id": "wb_eur_cpi_2025",
+      "source": "worldbank",
+      "request": "EUR",
+      "payload": {
+        "indicator": "FP.CPI.TOTL.ZG",
+        "country": "DEU",
+        "year": 2025,
+        "infl_annual_pct": 2.172
+      },
+      "event_time": "2025-12-31T00:00:00+00:00",
+      "available_at": "2026-07-01T00:00:00+00:00",
+      "retrieval_at": "2026-11-10T07:21:58.114753+00:00",
+      "vintage": "wb20261008",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "wb_gbp_cpi_2025",
+      "source": "worldbank",
+      "request": "GBP",
+      "payload": {
+        "indicator": "FP.CPI.TOTL.ZG",
+        "country": "GBR",
+        "year": 2025,
+        "infl_annual_pct": 3.883
+      },
+      "event_time": "2025-12-31T00:00:00+00:00",
+      "available_at": "2026-07-01T00:00:00+00:00",
+      "retrieval_at": "2026-11-10T07:21:58.114753+00:00",
+      "vintage": "wb20261008",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "wb_jpy_cpi_2025",
+      "source": "worldbank",
+      "request": "JPY",
+      "payload": {
+        "indicator": "FP.CPI.TOTL.ZG",
+        "country": "JPN",
+        "year": 2025,
+        "infl_annual_pct": 3.173
+      },
+      "event_time": "2025-12-31T00:00:00+00:00",
+      "available_at": "2026-07-01T00:00:00+00:00",
+      "retrieval_at": "2026-11-10T07:21:58.114753+00:00",
+      "vintage": "wb20261008",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "wb_aud_cpi_2025",
+      "source": "worldbank",
+      "request": "AUD",
+      "payload": {
+        "indicator": "FP.CPI.TOTL.ZG",
+        "country": "AUS",
+        "year": 2025,
+        "infl_annual_pct": 2.874
+      },
+      "event_time": "2025-12-31T00:00:00+00:00",
+      "available_at": "2026-07-01T00:00:00+00:00",
+      "retrieval_at": "2026-11-10T07:21:58.114753+00:00",
+      "vintage": "wb20261008",
+      "schema_version": "1.0"
+    }
+  ]
+}

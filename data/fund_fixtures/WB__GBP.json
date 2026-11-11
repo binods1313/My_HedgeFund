@@ -1,0 +1,82 @@
+{
+  "meta": {
+    "source": "worldbank_api",
+    "country": "GBR",
+    "currency": "GBP",
+    "indicators": {
+      "growth_rate": "NY.GDP.MKTP.KD.ZG",
+      "inflation_rate": "FP.CPI.TOTL.ZG",
+      "unemployment": "SL.UEM.TOTL.ZS",
+      "debt_to_gdp": "GC.DOD.TOTL.GD.ZS"
+    },
+    "collected_at_utc": "2026-11-10T16:55:55.765825+00:00",
+    "availability_model": "available_at = 1 July of the year after the observation year (documented World Bank annual-vintage assumption)",
+    "missing_fields": []
+  },
+  "records": [
+    {
+      "id": "wb_gbp_growth_rate_2025",
+      "source": "worldbank",
+      "request": "GBP",
+      "payload": {
+        "indicator": "NY.GDP.MKTP.KD.ZG",
+        "country": "GBR",
+        "year": 2025,
+        "growth_rate": 1.388
+      },
+      "event_time": "2025-12-31T00:00:00+00:00",
+      "available_at": "2026-07-01T00:00:00+00:00",
+      "retrieval_at": "2026-11-10T16:55:55.765825+00:00",
+      "vintage": "wb2026",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "wb_gbp_inflation_rate_2025",
+      "source": "worldbank",
+      "request": "GBP",
+      "payload": {
+        "indicator": "FP.CPI.TOTL.ZG",
+        "country": "GBR",
+        "year": 2025,
+        "inflation_rate": 3.883
+      },
+      "event_time": "2025-12-31T00:00:00+00:00",
+      "available_at": "2026-07-01T00:00:00+00:00",
+      "retrieval_at": "2026-11-10T16:55:55.765825+00:00",
+      "vintage": "wb2026",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "wb_gbp_unemployment_2025",
+      "source": "worldbank",
+      "request": "GBP",
+      "payload": {
+        "indicator": "SL.UEM.TOTL.ZS",
+        "country": "GBR",
+        "year": 2025,
+        "unemployment": 4.746
+      },
+      "event_time": "2025-12-31T00:00:00+00:00",
+      "available_at": "2026-07-01T00:00:00+00:00",
+      "retrieval_at": "2026-11-10T16:55:55.765825+00:00",
+      "vintage": "wb2026",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "wb_gbp_debt_to_gdp_2024",
+      "source": "worldbank",
+      "request": "GBP",
+      "payload": {
+        "indicator": "GC.DOD.TOTL.GD.ZS",
+        "country": "GBR",
+        "year": 2024,
+        "debt_to_gdp": 130.736
+      },
+      "event_time": "2024-12-31T00:00:00+00:00",
+      "available_at": "2025-07-01T00:00:00+00:00",
+      "retrieval_at": "2026-11-10T16:55:55.765825+00:00",
+      "vintage": "wb2026",
+      "schema_version": "1.0"
+    }
+  ]
+}

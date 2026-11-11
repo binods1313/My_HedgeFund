@@ -1,0 +1,230 @@
+{
+  "meta": {
+    "source": "pilot_phase2",
+    "collected_at_utc": "2026-11-10T07:10:52.421058+00:00",
+    "note": "PIT-safe pilot; availability model: events/unreleased, COT Friday-after-data, WB mid-next-year(v documented assumption)"
+  },
+  "records": [
+    {
+      "id": "cot_usd_20260707",
+      "source": "cot",
+      "request": "EUR",
+      "payload": {
+        "sentiment": 0.3407,
+        "oi_eur": 20046.0,
+        "noncomm_long_eur": 6470.0,
+        "noncomm_short_eur": 3182.0,
+        "usd_index_sentiment": 0.2624
+      },
+      "event_time": "2026-07-07T12:00:00+00:00",
+      "available_at": "2026-07-10T21:00:00+00:00",
+      "retrieval_at": "2026-11-10T07:10:52.421058+00:00",
+      "vintage": "v1",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "cot_usd_20260714",
+      "source": "cot",
+      "request": "EUR",
+      "payload": {
+        "sentiment": 0.3434,
+        "oi_eur": 20915.0,
+        "noncomm_long_eur": 6424.0,
+        "noncomm_short_eur": 3140.0,
+        "usd_index_sentiment": 0.2629
+      },
+      "event_time": "2026-07-14T12:00:00+00:00",
+      "available_at": "2026-07-17T21:00:00+00:00",
+      "retrieval_at": "2026-11-10T07:10:52.421058+00:00",
+      "vintage": "v1",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "cot_usd_20260721",
+      "source": "cot",
+      "request": "EUR",
+      "payload": {
+        "sentiment": 0.2636,
+        "oi_eur": 21124.0,
+        "noncomm_long_eur": 6280.0,
+        "noncomm_short_eur": 3660.0,
+        "usd_index_sentiment": 0.3066
+      },
+      "event_time": "2026-07-21T12:00:00+00:00",
+      "available_at": "2026-07-24T21:00:00+00:00",
+      "retrieval_at": "2026-11-10T07:10:52.421058+00:00",
+      "vintage": "v1",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "cot_usd_20260728",
+      "source": "cot",
+      "request": "EUR",
+      "payload": {
+        "sentiment": 0.2543,
+        "oi_eur": 21567.0,
+        "noncomm_long_eur": 6377.0,
+        "noncomm_short_eur": 3791.0,
+        "usd_index_sentiment": 0.3216
+      },
+      "event_time": "2026-07-28T12:00:00+00:00",
+      "available_at": "2026-07-31T21:00:00+00:00",
+      "retrieval_at": "2026-11-10T07:10:52.421058+00:00",
+      "vintage": "v1",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "cot_usd_20260804",
+      "source": "cot",
+      "request": "EUR",
+      "payload": {
+        "sentiment": 0.2285,
+        "oi_eur": 20895.0,
+        "noncomm_long_eur": 6183.0,
+        "noncomm_short_eur": 3883.0,
+        "usd_index_sentiment": 0.4688
+      },
+      "event_time": "2026-08-04T12:00:00+00:00",
+      "available_at": "2026-08-07T21:00:00+00:00",
+      "retrieval_at": "2026-11-10T07:10:52.421058+00:00",
+      "vintage": "v1",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "cot_usd_20260811",
+      "source": "cot",
+      "request": "EUR",
+      "payload": {
+        "sentiment": 0.27,
+        "oi_eur": 21455.0,
+        "noncomm_long_eur": 6445.0,
+        "noncomm_short_eur": 3705.0,
+        "usd_index_sentiment": 0.4878
+      },
+      "event_time": "2026-08-11T12:00:00+00:00",
+      "available_at": "2026-08-14T21:00:00+00:00",
+      "retrieval_at": "2026-11-10T07:10:52.421058+00:00",
+      "vintage": "v1",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "cot_usd_20260818",
+      "source": "cot",
+      "request": "EUR",
+      "payload": {
+        "sentiment": 0.2593,
+        "oi_eur": 21477.0,
+        "noncomm_long_eur": 6450.0,
+        "noncomm_short_eur": 3794.0,
+        "usd_index_sentiment": 0.476
+      },
+      "event_time": "2026-08-18T12:00:00+00:00",
+      "available_at": "2026-08-21T21:00:00+00:00",
+      "retrieval_at": "2026-11-10T07:10:52.421058+00:00",
+      "vintage": "v1",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "cot_usd_20260825",
+      "source": "cot",
+      "request": "EUR",
+      "payload": {
+        "sentiment": 0.1636,
+        "oi_eur": 22261.0,
+        "noncomm_long_eur": 6669.0,
+        "noncomm_short_eur": 4794.0,
+        "usd_index_sentiment": 0.4741
+      },
+      "event_time": "2026-08-25T12:00:00+00:00",
+      "available_at": "2026-08-28T21:00:00+00:00",
+      "retrieval_at": "2026-11-10T07:10:52.421058+00:00",
+      "vintage": "v1",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "cot_usd_20260901",
+      "source": "cot",
+      "request": "EUR",
+      "payload": {
+        "sentiment": 0.1712,
+        "oi_eur": 22410.0,
+        "noncomm_long_eur": 6560.0,
+        "noncomm_short_eur": 4642.0,
+        "usd_index_sentiment": 0.4315
+      },
+      "event_time": "2026-09-01T12:00:00+00:00",
+      "available_at": "2026-09-04T21:00:00+00:00",
+      "retrieval_at": "2026-11-10T07:10:52.421058+00:00",
+      "vintage": "v1",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "cot_usd_20260908",
+      "source": "cot",
+      "request": "EUR",
+      "payload": {
+        "sentiment": 0.212,
+        "oi_eur": 23252.0,
+        "noncomm_long_eur": 6161.0,
+        "noncomm_short_eur": 4006.0,
+        "usd_index_sentiment": 0.449
+      },
+      "event_time": "2026-09-08T12:00:00+00:00",
+      "available_at": "2026-09-11T21:00:00+00:00",
+      "retrieval_at": "2026-11-10T07:10:52.421058+00:00",
+      "vintage": "v1",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "cot_usd_20260915",
+      "source": "cot",
+      "request": "EUR",
+      "payload": {
+        "sentiment": 0.2689,
+        "oi_eur": 20725.0,
+        "noncomm_long_eur": 5557.0,
+        "noncomm_short_eur": 3202.0,
+        "usd_index_sentiment": 0.2562
+      },
+      "event_time": "2026-09-15T12:00:00+00:00",
+      "available_at": "2026-09-18T21:00:00+00:00",
+      "retrieval_at": "2026-11-10T07:10:52.421058+00:00",
+      "vintage": "v1",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "cot_usd_20260922",
+      "source": "cot",
+      "request": "EUR",
+      "payload": {
+        "sentiment": 0.2353,
+        "oi_eur": 18263.0,
+        "noncomm_long_eur": 5098.0,
+        "noncomm_short_eur": 3156.0,
+        "usd_index_sentiment": 0.2285
+      },
+      "event_time": "2026-09-22T12:00:00+00:00",
+      "available_at": "2026-09-25T21:00:00+00:00",
+      "retrieval_at": "2026-11-10T07:10:52.421058+00:00",
+      "vintage": "v1",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "cot_usd_20260929",
+      "source": "cot",
+      "request": "EUR",
+      "payload": {
+        "sentiment": 0.0101,
+        "oi_eur": 41138.0,
+        "noncomm_long_eur": 9502.0,
+        "noncomm_short_eur": 9312.0,
+        "usd_index_sentiment": 0.2496
+      },
+      "event_time": "2026-09-29T12:00:00+00:00",
+      "available_at": "2026-10-02T21:00:00+00:00",
+      "retrieval_at": "2026-11-10T07:10:52.421058+00:00",
+      "vintage": "v1",
+      "schema_version": "1.0"
+    }
+  ]
+}

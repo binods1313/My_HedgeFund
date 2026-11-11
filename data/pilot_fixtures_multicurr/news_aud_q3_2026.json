@@ -1,0 +1,45 @@
+{
+  "meta": {
+    "source": "reserve_bank_of_australia_board",
+    "source_urls": [
+      "https://www.rba.gov.au/schedules-events/board-meeting-schedules.html",
+      "https://www.rba.gov.au/media-releases/2025/mr-25-02.html"
+    ],
+    "collected_at_utc": "2026-11-10T07:27:25.000000+00:00",
+    "note": "RBA Monetary Policy Board decisions Q3 2026. Official RBA 2026 board dates: 10-11 August and 28-29 September. Outcome announced at 2:30 pm AEST on the second day (RBA publishes times in AEST year-round; AEST = UTC+10 in Aug/Sep). available_at = announcement time (first knowable). No trading, read-only."
+  },
+  "records": [
+    {
+      "id": "cal_aud_20260811",
+      "source": "calendar",
+      "request": "AUD",
+      "payload": {
+        "impact": "high",
+        "time": "2026-08-11T04:30:00+00:00",
+        "date": "2026-08-11",
+        "title": "RBA Policy Decision (August 2026)"
+      },
+      "event_time": "2026-08-11T04:30:00+00:00",
+      "available_at": "2026-08-11T04:30:00+00:00",
+      "retrieval_at": "2026-11-10T07:27:25.000000+00:00",
+      "vintage": "v1",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "cal_aud_20260929",
+      "source": "calendar",
+      "request": "AUD",
+      "payload": {
+        "impact": "high",
+        "time": "2026-09-29T04:30:00+00:00",
+        "date": "2026-09-29",
+        "title": "RBA Policy Decision (September 2026)"
+      },
+      "event_time": "2026-09-29T04:30:00+00:00",
+      "available_at": "2026-09-29T04:30:00+00:00",
+      "retrieval_at": "2026-11-10T07:27:25.000000+00:00",
+      "vintage": "v1",
+      "schema_version": "1.0"
+    }
+  ]
+}

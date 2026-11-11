@@ -1,0 +1,158 @@
+{
+  "meta": {
+    "source": "bls_schedule_2026",
+    "source_urls": [
+      "https://www.bls.gov/schedule/2026/07_sched.htm",
+      "https://www.bls.gov/schedule/2026/08_sched.htm",
+      "https://www.bls.gov/schedule/2026/09_sched.htm"
+    ],
+    "collected_at_utc": "2026-11-10T07:27:25.000000+00:00",
+    "note": "BLS Schedule of Selected Releases 2026, US high-impact releases Jul-Sep 2026 (CPI, Employment Situation/NFP, PPI). Official BLS calendar times are Eastern Time; EDT (UTC-4) applies Jul-Sep 2026, so 08:30 AM ET = 12:30 UTC. Direct bls.gov access was blocked by bot protection; schedule data was retrieved from the official BLS schedule pages (bls.gov/schedule/2026/) and corroborated by the archived BLS Employment Situation release (USDL-26-1291, 8:30 a.m. ET Friday August 7 2026). available_at = release time (first knowable). No trading, read-only."
+  },
+  "records": [
+    {
+      "id": "bls_usd_empsit_20260702",
+      "source": "calendar",
+      "request": "USD",
+      "payload": {
+        "impact": "high",
+        "time": "2026-07-02T12:30:00+00:00",
+        "date": "2026-07-02",
+        "title": "Employment Situation Release (June 2026)"
+      },
+      "event_time": "2026-07-02T12:30:00+00:00",
+      "available_at": "2026-07-02T12:30:00+00:00",
+      "retrieval_at": "2026-11-10T07:27:25.000000+00:00",
+      "vintage": "v1",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "bls_usd_cpi_20260714",
+      "source": "calendar",
+      "request": "USD",
+      "payload": {
+        "impact": "high",
+        "time": "2026-07-14T12:30:00+00:00",
+        "date": "2026-07-14",
+        "title": "Consumer Price Index Release (June 2026)"
+      },
+      "event_time": "2026-07-14T12:30:00+00:00",
+      "available_at": "2026-07-14T12:30:00+00:00",
+      "retrieval_at": "2026-11-10T07:27:25.000000+00:00",
+      "vintage": "v1",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "bls_usd_ppi_20260715",
+      "source": "calendar",
+      "request": "USD",
+      "payload": {
+        "impact": "high",
+        "time": "2026-07-15T12:30:00+00:00",
+        "date": "2026-07-15",
+        "title": "Producer Price Index Release (June 2026)"
+      },
+      "event_time": "2026-07-15T12:30:00+00:00",
+      "available_at": "2026-07-15T12:30:00+00:00",
+      "retrieval_at": "2026-11-10T07:27:25.000000+00:00",
+      "vintage": "v1",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "bls_usd_empsit_20260807",
+      "source": "calendar",
+      "request": "USD",
+      "payload": {
+        "impact": "high",
+        "time": "2026-08-07T12:30:00+00:00",
+        "date": "2026-08-07",
+        "title": "Employment Situation Release (July 2026)"
+      },
+      "event_time": "2026-08-07T12:30:00+00:00",
+      "available_at": "2026-08-07T12:30:00+00:00",
+      "retrieval_at": "2026-11-10T07:27:25.000000+00:00",
+      "vintage": "v1",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "bls_usd_cpi_20260812",
+      "source": "calendar",
+      "request": "USD",
+      "payload": {
+        "impact": "high",
+        "time": "2026-08-12T12:30:00+00:00",
+        "date": "2026-08-12",
+        "title": "Consumer Price Index Release (July 2026)"
+      },
+      "event_time": "2026-08-12T12:30:00+00:00",
+      "available_at": "2026-08-12T12:30:00+00:00",
+      "retrieval_at": "2026-11-10T07:27:25.000000+00:00",
+      "vintage": "v1",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "bls_usd_ppi_20260813",
+      "source": "calendar",
+      "request": "USD",
+      "payload": {
+        "impact": "high",
+        "time": "2026-08-13T12:30:00+00:00",
+        "date": "2026-08-13",
+        "title": "Producer Price Index Release (July 2026)"
+      },
+      "event_time": "2026-08-13T12:30:00+00:00",
+      "available_at": "2026-08-13T12:30:00+00:00",
+      "retrieval_at": "2026-11-10T07:27:25.000000+00:00",
+      "vintage": "v1",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "bls_usd_empsit_20260904",
+      "source": "calendar",
+      "request": "USD",
+      "payload": {
+        "impact": "high",
+        "time": "2026-09-04T12:30:00+00:00",
+        "date": "2026-09-04",
+        "title": "Employment Situation Release (August 2026)"
+      },
+      "event_time": "2026-09-04T12:30:00+00:00",
+      "available_at": "2026-09-04T12:30:00+00:00",
+      "retrieval_at": "2026-11-10T07:27:25.000000+00:00",
+      "vintage": "v1",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "bls_usd_ppi_20260910",
+      "source": "calendar",
+      "request": "USD",
+      "payload": {
+        "impact": "high",
+        "time": "2026-09-10T12:30:00+00:00",
+        "date": "2026-09-10",
+        "title": "Producer Price Index Release (August 2026)"
+      },
+      "event_time": "2026-09-10T12:30:00+00:00",
+      "available_at": "2026-09-10T12:30:00+00:00",
+      "retrieval_at": "2026-11-10T07:27:25.000000+00:00",
+      "vintage": "v1",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "bls_usd_cpi_20260911",
+      "source": "calendar",
+      "request": "USD",
+      "payload": {
+        "impact": "high",
+        "time": "2026-09-11T12:30:00+00:00",
+        "date": "2026-09-11",
+        "title": "Consumer Price Index Release (August 2026)"
+      },
+      "event_time": "2026-09-11T12:30:00+00:00",
+      "available_at": "2026-09-11T12:30:00+00:00",
+      "retrieval_at": "2026-11-10T07:27:25.000000+00:00",
+      "vintage": "v1",
+      "schema_version": "1.0"
+    }
+  ]
+}

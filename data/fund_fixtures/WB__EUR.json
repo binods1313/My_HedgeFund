@@ -1,0 +1,68 @@
+{
+  "meta": {
+    "source": "worldbank_api",
+    "country": "DEU",
+    "currency": "EUR",
+    "indicators": {
+      "growth_rate": "NY.GDP.MKTP.KD.ZG",
+      "inflation_rate": "FP.CPI.TOTL.ZG",
+      "unemployment": "SL.UEM.TOTL.ZS",
+      "debt_to_gdp": "GC.DOD.TOTL.GD.ZS"
+    },
+    "collected_at_utc": "2026-11-10T16:55:54.192017+00:00",
+    "availability_model": "available_at = 1 July of the year after the observation year (documented World Bank annual-vintage assumption)",
+    "missing_fields": [
+      "debt_to_gdp"
+    ]
+  },
+  "records": [
+    {
+      "id": "wb_eur_growth_rate_2025",
+      "source": "worldbank",
+      "request": "EUR",
+      "payload": {
+        "indicator": "NY.GDP.MKTP.KD.ZG",
+        "country": "DEU",
+        "year": 2025,
+        "growth_rate": 0.24
+      },
+      "event_time": "2025-12-31T00:00:00+00:00",
+      "available_at": "2026-07-01T00:00:00+00:00",
+      "retrieval_at": "2026-11-10T16:55:54.192017+00:00",
+      "vintage": "wb2026",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "wb_eur_inflation_rate_2025",
+      "source": "worldbank",
+      "request": "EUR",
+      "payload": {
+        "indicator": "FP.CPI.TOTL.ZG",
+        "country": "DEU",
+        "year": 2025,
+        "inflation_rate": 2.172
+      },
+      "event_time": "2025-12-31T00:00:00+00:00",
+      "available_at": "2026-07-01T00:00:00+00:00",
+      "retrieval_at": "2026-11-10T16:55:54.192017+00:00",
+      "vintage": "wb2026",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "wb_eur_unemployment_2025",
+      "source": "worldbank",
+      "request": "EUR",
+      "payload": {
+        "indicator": "SL.UEM.TOTL.ZS",
+        "country": "DEU",
+        "year": 2025,
+        "unemployment": 3.711
+      },
+      "event_time": "2025-12-31T00:00:00+00:00",
+      "available_at": "2026-07-01T00:00:00+00:00",
+      "retrieval_at": "2026-11-10T16:55:54.192017+00:00",
+      "vintage": "wb2026",
+      "schema_version": "1.0"
+    }
+  ]
+}

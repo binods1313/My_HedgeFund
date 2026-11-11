@@ -1,0 +1,45 @@
+{
+  "meta": {
+    "source": "bank_of_japan_policy_board",
+    "source_urls": [
+      "https://www.boj.or.jp/en/mopo/mpmdeci/mpr_2026/k260731a.pdf",
+      "https://www.boj.or.jp/en/mopo/mpmdeci/mpr_2026/k260918a.pdf"
+    ],
+    "collected_at_utc": "2026-11-10T07:27:25.000000+00:00",
+    "note": "Bank of Japan monetary policy decisions Q3 2026. Official BOJ release times: July statement Friday 31 July 2026 at 12:11 JST; September guideline change Friday 18 September 2026 at 11:54 JST (JST = UTC+9). available_at = statement release time (first knowable). No trading, read-only."
+  },
+  "records": [
+    {
+      "id": "cal_jpy_20260731",
+      "source": "calendar",
+      "request": "JPY",
+      "payload": {
+        "impact": "high",
+        "time": "2026-07-31T03:11:00+00:00",
+        "date": "2026-07-31",
+        "title": "BoJ Policy Decision (July 2026)"
+      },
+      "event_time": "2026-07-31T03:11:00+00:00",
+      "available_at": "2026-07-31T03:11:00+00:00",
+      "retrieval_at": "2026-11-10T07:27:25.000000+00:00",
+      "vintage": "v1",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "cal_jpy_20260918",
+      "source": "calendar",
+      "request": "JPY",
+      "payload": {
+        "impact": "high",
+        "time": "2026-09-18T02:54:00+00:00",
+        "date": "2026-09-18",
+        "title": "BoJ Policy Decision (September 2026)"
+      },
+      "event_time": "2026-09-18T02:54:00+00:00",
+      "available_at": "2026-09-18T02:54:00+00:00",
+      "retrieval_at": "2026-11-10T07:27:25.000000+00:00",
+      "vintage": "v1",
+      "schema_version": "1.0"
+    }
+  ]
+}

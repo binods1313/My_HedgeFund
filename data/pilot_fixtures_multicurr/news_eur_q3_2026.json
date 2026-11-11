@@ -1,0 +1,45 @@
+{
+  "meta": {
+    "source": "ecb_governing_council",
+    "source_urls": [
+      "https://www.ecb.europa.eu/press/pr/date/2026/html/ecb.mp260723~29f24d99bc.en.html",
+      "https://www.ecb.europa.eu/press/pr/date/2026/html/ecb.mp260910~314e508016.en.html"
+    ],
+    "collected_at_utc": "2026-11-10T07:27:25.000000+00:00",
+    "note": "ECB Governing Council monetary policy decisions Q3 2026. Decision press release published at 13:45 CET (11:45 UTC), one hour ahead of the 14:45 CET press conference confirmed on the official ECB release. CEST (UTC+2) applies in July and September 2026. available_at = decision release time (first knowable). No trading, read-only."
+  },
+  "records": [
+    {
+      "id": "cal_eur_20260723",
+      "source": "calendar",
+      "request": "EUR",
+      "payload": {
+        "impact": "high",
+        "time": "2026-07-23T11:45:00+00:00",
+        "date": "2026-07-23",
+        "title": "ECB Policy Decision (July 2026)"
+      },
+      "event_time": "2026-07-23T11:45:00+00:00",
+      "available_at": "2026-07-23T11:45:00+00:00",
+      "retrieval_at": "2026-11-10T07:27:25.000000+00:00",
+      "vintage": "v1",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "cal_eur_20260910",
+      "source": "calendar",
+      "request": "EUR",
+      "payload": {
+        "impact": "high",
+        "time": "2026-09-10T11:45:00+00:00",
+        "date": "2026-09-10",
+        "title": "ECB Policy Decision (September 2026)"
+      },
+      "event_time": "2026-09-10T11:45:00+00:00",
+      "available_at": "2026-09-10T11:45:00+00:00",
+      "retrieval_at": "2026-11-10T07:27:25.000000+00:00",
+      "vintage": "v1",
+      "schema_version": "1.0"
+    }
+  ]
+}

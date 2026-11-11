@@ -1,0 +1,89 @@
+{
+  "meta": {
+    "source": "pilot_phase2",
+    "collected_at_utc": "2026-11-10T07:10:52.421058+00:00",
+    "note": "PIT-safe pilot; availability model: events/unreleased, COT Friday-after-data, WB mid-next-year(v documented assumption)"
+  },
+  "records": [
+    {
+      "id": "wb_usa_cpi_2024",
+      "source": "worldbank",
+      "request": "USA",
+      "payload": {
+        "indicator": "FP.CPI.TOTL.ZG",
+        "country": "United States",
+        "year": 2024,
+        "infl_annual_pct": 2.95
+      },
+      "event_time": "2024-12-31T00:00:00+00:00",
+      "available_at": "2025-07-01T00:00:00+00:00",
+      "retrieval_at": "2026-11-10T07:10:52.421058+00:00",
+      "vintage": "wb20261008",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "wb_usa_cpi_2023",
+      "source": "worldbank",
+      "request": "USA",
+      "payload": {
+        "indicator": "FP.CPI.TOTL.ZG",
+        "country": "United States",
+        "year": 2023,
+        "infl_annual_pct": 4.116
+      },
+      "event_time": "2023-12-31T00:00:00+00:00",
+      "available_at": "2024-07-01T00:00:00+00:00",
+      "retrieval_at": "2026-11-10T07:10:52.421058+00:00",
+      "vintage": "wb20261008",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "wb_usa_cpi_2022",
+      "source": "worldbank",
+      "request": "USA",
+      "payload": {
+        "indicator": "FP.CPI.TOTL.ZG",
+        "country": "United States",
+        "year": 2022,
+        "infl_annual_pct": 8.003
+      },
+      "event_time": "2022-12-31T00:00:00+00:00",
+      "available_at": "2023-07-01T00:00:00+00:00",
+      "retrieval_at": "2026-11-10T07:10:52.421058+00:00",
+      "vintage": "wb20261008",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "wb_usa_cpi_2021",
+      "source": "worldbank",
+      "request": "USA",
+      "payload": {
+        "indicator": "FP.CPI.TOTL.ZG",
+        "country": "United States",
+        "year": 2021,
+        "infl_annual_pct": 4.698
+      },
+      "event_time": "2021-12-31T00:00:00+00:00",
+      "available_at": "2022-07-01T00:00:00+00:00",
+      "retrieval_at": "2026-11-10T07:10:52.421058+00:00",
+      "vintage": "wb20261008",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "wb_usa_cpi_2020",
+      "source": "worldbank",
+      "request": "USA",
+      "payload": {
+        "indicator": "FP.CPI.TOTL.ZG",
+        "country": "United States",
+        "year": 2020,
+        "infl_annual_pct": 1.234
+      },
+      "event_time": "2020-12-31T00:00:00+00:00",
+      "available_at": "2021-07-01T00:00:00+00:00",
+      "retrieval_at": "2026-11-10T07:10:52.421058+00:00",
+      "vintage": "wb20261008",
+      "schema_version": "1.0"
+    }
+  ]
+}

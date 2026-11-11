@@ -1,0 +1,841 @@
+{
+  "meta": {
+    "source": "multicurrency pilot (phase 2 ext)",
+    "collected_at_utc": "2026-11-10T07:21:58.114753+00:00",
+    "note": "COT/fund real; news verified subset (USD official, JPY via cited official BoJ date); EUR/GBP/AUD news pending licensed archive"
+  },
+  "records": [
+    {
+      "id": "cot_aud_20260707",
+      "source": "cot",
+      "request": "AUD",
+      "payload": {
+        "sentiment": -0.1462,
+        "oi": 204837.0,
+        "noncomm_long": 71962.0,
+        "noncomm_short": 96613.0
+      },
+      "event_time": "2026-07-07T12:00:00+00:00",
+      "available_at": "2026-07-10T21:00:00+00:00",
+      "retrieval_at": "2026-11-10T07:21:58.114753+00:00",
+      "vintage": "v1",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "cot_eur_20260707",
+      "source": "cot",
+      "request": "EUR",
+      "payload": {
+        "sentiment": -0.035,
+        "oi": 794833.0,
+        "noncomm_long": 223430.0,
+        "noncomm_short": 239657.0
+      },
+      "event_time": "2026-07-07T12:00:00+00:00",
+      "available_at": "2026-07-10T21:00:00+00:00",
+      "retrieval_at": "2026-11-10T07:21:58.114753+00:00",
+      "vintage": "v1",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "cot_gbp_20260707",
+      "source": "cot",
+      "request": "GBP",
+      "payload": {
+        "sentiment": -0.4965,
+        "oi": 282969.0,
+        "noncomm_long": 44564.0,
+        "noncomm_short": 132467.0
+      },
+      "event_time": "2026-07-07T12:00:00+00:00",
+      "available_at": "2026-07-10T21:00:00+00:00",
+      "retrieval_at": "2026-11-10T07:21:58.114753+00:00",
+      "vintage": "v1",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "cot_jpy_20260707",
+      "source": "cot",
+      "request": "JPY",
+      "payload": {
+        "sentiment": -0.3554,
+        "oi": 398103.0,
+        "noncomm_long": 112247.0,
+        "noncomm_short": 236025.0
+      },
+      "event_time": "2026-07-07T12:00:00+00:00",
+      "available_at": "2026-07-10T21:00:00+00:00",
+      "retrieval_at": "2026-11-10T07:21:58.114753+00:00",
+      "vintage": "v1",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "cot_aud_20260714",
+      "source": "cot",
+      "request": "AUD",
+      "payload": {
+        "sentiment": -0.1834,
+        "oi": 208457.0,
+        "noncomm_long": 68377.0,
+        "noncomm_short": 99087.0
+      },
+      "event_time": "2026-07-14T12:00:00+00:00",
+      "available_at": "2026-07-17T21:00:00+00:00",
+      "retrieval_at": "2026-11-10T07:21:58.114753+00:00",
+      "vintage": "v1",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "cot_eur_20260714",
+      "source": "cot",
+      "request": "EUR",
+      "payload": {
+        "sentiment": -0.0266,
+        "oi": 799495.0,
+        "noncomm_long": 230307.0,
+        "noncomm_short": 242912.0
+      },
+      "event_time": "2026-07-14T12:00:00+00:00",
+      "available_at": "2026-07-17T21:00:00+00:00",
+      "retrieval_at": "2026-11-10T07:21:58.114753+00:00",
+      "vintage": "v1",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "cot_gbp_20260714",
+      "source": "cot",
+      "request": "GBP",
+      "payload": {
+        "sentiment": -0.4109,
+        "oi": 265153.0,
+        "noncomm_long": 51085.0,
+        "noncomm_short": 122338.0
+      },
+      "event_time": "2026-07-14T12:00:00+00:00",
+      "available_at": "2026-07-17T21:00:00+00:00",
+      "retrieval_at": "2026-11-10T07:21:58.114753+00:00",
+      "vintage": "v1",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "cot_jpy_20260714",
+      "source": "cot",
+      "request": "JPY",
+      "payload": {
+        "sentiment": -0.3459,
+        "oi": 396514.0,
+        "noncomm_long": 115965.0,
+        "noncomm_short": 238628.0
+      },
+      "event_time": "2026-07-14T12:00:00+00:00",
+      "available_at": "2026-07-17T21:00:00+00:00",
+      "retrieval_at": "2026-11-10T07:21:58.114753+00:00",
+      "vintage": "v1",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "cot_aud_20260721",
+      "source": "cot",
+      "request": "AUD",
+      "payload": {
+        "sentiment": -0.2216,
+        "oi": 225153.0,
+        "noncomm_long": 66184.0,
+        "noncomm_short": 103869.0
+      },
+      "event_time": "2026-07-21T12:00:00+00:00",
+      "available_at": "2026-07-24T21:00:00+00:00",
+      "retrieval_at": "2026-11-10T07:21:58.114753+00:00",
+      "vintage": "v1",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "cot_eur_20260721",
+      "source": "cot",
+      "request": "EUR",
+      "payload": {
+        "sentiment": -0.0857,
+        "oi": 800061.0,
+        "noncomm_long": 220465.0,
+        "noncomm_short": 261803.0
+      },
+      "event_time": "2026-07-21T12:00:00+00:00",
+      "available_at": "2026-07-24T21:00:00+00:00",
+      "retrieval_at": "2026-11-10T07:21:58.114753+00:00",
+      "vintage": "v1",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "cot_gbp_20260721",
+      "source": "cot",
+      "request": "GBP",
+      "payload": {
+        "sentiment": -0.3018,
+        "oi": 262281.0,
+        "noncomm_long": 64282.0,
+        "noncomm_short": 119843.0
+      },
+      "event_time": "2026-07-21T12:00:00+00:00",
+      "available_at": "2026-07-24T21:00:00+00:00",
+      "retrieval_at": "2026-11-10T07:21:58.114753+00:00",
+      "vintage": "v1",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "cot_jpy_20260721",
+      "source": "cot",
+      "request": "JPY",
+      "payload": {
+        "sentiment": -0.4142,
+        "oi": 423796.0,
+        "noncomm_long": 107590.0,
+        "noncomm_short": 259715.0
+      },
+      "event_time": "2026-07-21T12:00:00+00:00",
+      "available_at": "2026-07-24T21:00:00+00:00",
+      "retrieval_at": "2026-11-10T07:21:58.114753+00:00",
+      "vintage": "v1",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "cot_aud_20260728",
+      "source": "cot",
+      "request": "AUD",
+      "payload": {
+        "sentiment": -0.2276,
+        "oi": 229784.0,
+        "noncomm_long": 67819.0,
+        "noncomm_short": 107783.0
+      },
+      "event_time": "2026-07-28T12:00:00+00:00",
+      "available_at": "2026-07-31T21:00:00+00:00",
+      "retrieval_at": "2026-11-10T07:21:58.114753+00:00",
+      "vintage": "v1",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "cot_eur_20260728",
+      "source": "cot",
+      "request": "EUR",
+      "payload": {
+        "sentiment": -0.1502,
+        "oi": 819806.0,
+        "noncomm_long": 204975.0,
+        "noncomm_short": 277422.0
+      },
+      "event_time": "2026-07-28T12:00:00+00:00",
+      "available_at": "2026-07-31T21:00:00+00:00",
+      "retrieval_at": "2026-11-10T07:21:58.114753+00:00",
+      "vintage": "v1",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "cot_gbp_20260728",
+      "source": "cot",
+      "request": "GBP",
+      "payload": {
+        "sentiment": -0.3453,
+        "oi": 267426.0,
+        "noncomm_long": 61458.0,
+        "noncomm_short": 126272.0
+      },
+      "event_time": "2026-07-28T12:00:00+00:00",
+      "available_at": "2026-07-31T21:00:00+00:00",
+      "retrieval_at": "2026-11-10T07:21:58.114753+00:00",
+      "vintage": "v1",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "cot_jpy_20260728",
+      "source": "cot",
+      "request": "JPY",
+      "payload": {
+        "sentiment": -0.4465,
+        "oi": 432366.0,
+        "noncomm_long": 101271.0,
+        "noncomm_short": 264683.0
+      },
+      "event_time": "2026-07-28T12:00:00+00:00",
+      "available_at": "2026-07-31T21:00:00+00:00",
+      "retrieval_at": "2026-11-10T07:21:58.114753+00:00",
+      "vintage": "v1",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "cot_aud_20260804",
+      "source": "cot",
+      "request": "AUD",
+      "payload": {
+        "sentiment": -0.1824,
+        "oi": 240482.0,
+        "noncomm_long": 74385.0,
+        "noncomm_short": 107575.0
+      },
+      "event_time": "2026-08-04T12:00:00+00:00",
+      "available_at": "2026-08-07T21:00:00+00:00",
+      "retrieval_at": "2026-11-10T07:21:58.114753+00:00",
+      "vintage": "v1",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "cot_eur_20260804",
+      "source": "cot",
+      "request": "EUR",
+      "payload": {
+        "sentiment": -0.1258,
+        "oi": 799909.0,
+        "noncomm_long": 201847.0,
+        "noncomm_short": 259938.0
+      },
+      "event_time": "2026-08-04T12:00:00+00:00",
+      "available_at": "2026-08-07T21:00:00+00:00",
+      "retrieval_at": "2026-11-10T07:21:58.114753+00:00",
+      "vintage": "v1",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "cot_gbp_20260804",
+      "source": "cot",
+      "request": "GBP",
+      "payload": {
+        "sentiment": -0.3445,
+        "oi": 246577.0,
+        "noncomm_long": 55012.0,
+        "noncomm_short": 112826.0
+      },
+      "event_time": "2026-08-04T12:00:00+00:00",
+      "available_at": "2026-08-07T21:00:00+00:00",
+      "retrieval_at": "2026-11-10T07:21:58.114753+00:00",
+      "vintage": "v1",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "cot_jpy_20260804",
+      "source": "cot",
+      "request": "JPY",
+      "payload": {
+        "sentiment": -0.1338,
+        "oi": 419393.0,
+        "noncomm_long": 147228.0,
+        "noncomm_short": 192701.0
+      },
+      "event_time": "2026-08-04T12:00:00+00:00",
+      "available_at": "2026-08-07T21:00:00+00:00",
+      "retrieval_at": "2026-11-10T07:21:58.114753+00:00",
+      "vintage": "v1",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "cot_aud_20260811",
+      "source": "cot",
+      "request": "AUD",
+      "payload": {
+        "sentiment": -0.1958,
+        "oi": 267222.0,
+        "noncomm_long": 80538.0,
+        "noncomm_short": 119761.0
+      },
+      "event_time": "2026-08-11T12:00:00+00:00",
+      "available_at": "2026-08-14T21:00:00+00:00",
+      "retrieval_at": "2026-11-10T07:21:58.114753+00:00",
+      "vintage": "v1",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "cot_eur_20260811",
+      "source": "cot",
+      "request": "EUR",
+      "payload": {
+        "sentiment": -0.1321,
+        "oi": 801884.0,
+        "noncomm_long": 197186.0,
+        "noncomm_short": 257196.0
+      },
+      "event_time": "2026-08-11T12:00:00+00:00",
+      "available_at": "2026-08-14T21:00:00+00:00",
+      "retrieval_at": "2026-11-10T07:21:58.114753+00:00",
+      "vintage": "v1",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "cot_gbp_20260811",
+      "source": "cot",
+      "request": "GBP",
+      "payload": {
+        "sentiment": -0.301,
+        "oi": 256447.0,
+        "noncomm_long": 65268.0,
+        "noncomm_short": 121489.0
+      },
+      "event_time": "2026-08-11T12:00:00+00:00",
+      "available_at": "2026-08-14T21:00:00+00:00",
+      "retrieval_at": "2026-11-10T07:21:58.114753+00:00",
+      "vintage": "v1",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "cot_jpy_20260811",
+      "source": "cot",
+      "request": "JPY",
+      "payload": {
+        "sentiment": -0.1356,
+        "oi": 391874.0,
+        "noncomm_long": 134188.0,
+        "noncomm_short": 176273.0
+      },
+      "event_time": "2026-08-11T12:00:00+00:00",
+      "available_at": "2026-08-14T21:00:00+00:00",
+      "retrieval_at": "2026-11-10T07:21:58.114753+00:00",
+      "vintage": "v1",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "cot_aud_20260818",
+      "source": "cot",
+      "request": "AUD",
+      "payload": {
+        "sentiment": -0.2002,
+        "oi": 288526.0,
+        "noncomm_long": 88204.0,
+        "noncomm_short": 132363.0
+      },
+      "event_time": "2026-08-18T12:00:00+00:00",
+      "available_at": "2026-08-21T21:00:00+00:00",
+      "retrieval_at": "2026-11-10T07:21:58.114753+00:00",
+      "vintage": "v1",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "cot_eur_20260818",
+      "source": "cot",
+      "request": "EUR",
+      "payload": {
+        "sentiment": -0.1309,
+        "oi": 804940.0,
+        "noncomm_long": 196241.0,
+        "noncomm_short": 255329.0
+      },
+      "event_time": "2026-08-18T12:00:00+00:00",
+      "available_at": "2026-08-21T21:00:00+00:00",
+      "retrieval_at": "2026-11-10T07:21:58.114753+00:00",
+      "vintage": "v1",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "cot_gbp_20260818",
+      "source": "cot",
+      "request": "GBP",
+      "payload": {
+        "sentiment": -0.2608,
+        "oi": 286371.0,
+        "noncomm_long": 77343.0,
+        "noncomm_short": 131916.0
+      },
+      "event_time": "2026-08-18T12:00:00+00:00",
+      "available_at": "2026-08-21T21:00:00+00:00",
+      "retrieval_at": "2026-11-10T07:21:58.114753+00:00",
+      "vintage": "v1",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "cot_jpy_20260818",
+      "source": "cot",
+      "request": "JPY",
+      "payload": {
+        "sentiment": -0.1702,
+        "oi": 380811.0,
+        "noncomm_long": 128932.0,
+        "noncomm_short": 181825.0
+      },
+      "event_time": "2026-08-18T12:00:00+00:00",
+      "available_at": "2026-08-21T21:00:00+00:00",
+      "retrieval_at": "2026-11-10T07:21:58.114753+00:00",
+      "vintage": "v1",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "cot_aud_20260825",
+      "source": "cot",
+      "request": "AUD",
+      "payload": {
+        "sentiment": -0.1722,
+        "oi": 333906.0,
+        "noncomm_long": 106864.0,
+        "noncomm_short": 151319.0
+      },
+      "event_time": "2026-08-25T12:00:00+00:00",
+      "available_at": "2026-08-28T21:00:00+00:00",
+      "retrieval_at": "2026-11-10T07:21:58.114753+00:00",
+      "vintage": "v1",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "cot_eur_20260825",
+      "source": "cot",
+      "request": "EUR",
+      "payload": {
+        "sentiment": -0.0837,
+        "oi": 818524.0,
+        "noncomm_long": 198919.0,
+        "noncomm_short": 235271.0
+      },
+      "event_time": "2026-08-25T12:00:00+00:00",
+      "available_at": "2026-08-28T21:00:00+00:00",
+      "retrieval_at": "2026-11-10T07:21:58.114753+00:00",
+      "vintage": "v1",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "cot_gbp_20260825",
+      "source": "cot",
+      "request": "GBP",
+      "payload": {
+        "sentiment": -0.1921,
+        "oi": 318468.0,
+        "noncomm_long": 93612.0,
+        "noncomm_short": 138136.0
+      },
+      "event_time": "2026-08-25T12:00:00+00:00",
+      "available_at": "2026-08-28T21:00:00+00:00",
+      "retrieval_at": "2026-11-10T07:21:58.114753+00:00",
+      "vintage": "v1",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "cot_jpy_20260825",
+      "source": "cot",
+      "request": "JPY",
+      "payload": {
+        "sentiment": -0.1978,
+        "oi": 384216.0,
+        "noncomm_long": 128340.0,
+        "noncomm_short": 191638.0
+      },
+      "event_time": "2026-08-25T12:00:00+00:00",
+      "available_at": "2026-08-28T21:00:00+00:00",
+      "retrieval_at": "2026-11-10T07:21:58.114753+00:00",
+      "vintage": "v1",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "cot_aud_20260901",
+      "source": "cot",
+      "request": "AUD",
+      "payload": {
+        "sentiment": -0.1472,
+        "oi": 391678.0,
+        "noncomm_long": 114105.0,
+        "noncomm_short": 153511.0
+      },
+      "event_time": "2026-09-01T12:00:00+00:00",
+      "available_at": "2026-09-04T21:00:00+00:00",
+      "retrieval_at": "2026-11-10T07:21:58.114753+00:00",
+      "vintage": "v1",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "cot_eur_20260901",
+      "source": "cot",
+      "request": "EUR",
+      "payload": {
+        "sentiment": -0.0577,
+        "oi": 865412.0,
+        "noncomm_long": 203477.0,
+        "noncomm_short": 228402.0
+      },
+      "event_time": "2026-09-01T12:00:00+00:00",
+      "available_at": "2026-09-04T21:00:00+00:00",
+      "retrieval_at": "2026-11-10T07:21:58.114753+00:00",
+      "vintage": "v1",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "cot_gbp_20260901",
+      "source": "cot",
+      "request": "GBP",
+      "payload": {
+        "sentiment": -0.225,
+        "oi": 317961.0,
+        "noncomm_long": 85386.0,
+        "noncomm_short": 134961.0
+      },
+      "event_time": "2026-09-01T12:00:00+00:00",
+      "available_at": "2026-09-04T21:00:00+00:00",
+      "retrieval_at": "2026-11-10T07:21:58.114753+00:00",
+      "vintage": "v1",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "cot_jpy_20260901",
+      "source": "cot",
+      "request": "JPY",
+      "payload": {
+        "sentiment": -0.2824,
+        "oi": 411882.0,
+        "noncomm_long": 117169.0,
+        "noncomm_short": 209396.0
+      },
+      "event_time": "2026-09-01T12:00:00+00:00",
+      "available_at": "2026-09-04T21:00:00+00:00",
+      "retrieval_at": "2026-11-10T07:21:58.114753+00:00",
+      "vintage": "v1",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "cot_aud_20260908",
+      "source": "cot",
+      "request": "AUD",
+      "payload": {
+        "sentiment": -0.1264,
+        "oi": 455468.0,
+        "noncomm_long": 120532.0,
+        "noncomm_short": 155402.0
+      },
+      "event_time": "2026-09-08T12:00:00+00:00",
+      "available_at": "2026-09-11T21:00:00+00:00",
+      "retrieval_at": "2026-11-10T07:21:58.114753+00:00",
+      "vintage": "v1",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "cot_eur_20260908",
+      "source": "cot",
+      "request": "EUR",
+      "payload": {
+        "sentiment": -0.0969,
+        "oi": 942464.0,
+        "noncomm_long": 198509.0,
+        "noncomm_short": 241125.0
+      },
+      "event_time": "2026-09-08T12:00:00+00:00",
+      "available_at": "2026-09-11T21:00:00+00:00",
+      "retrieval_at": "2026-11-10T07:21:58.114753+00:00",
+      "vintage": "v1",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "cot_gbp_20260908",
+      "source": "cot",
+      "request": "GBP",
+      "payload": {
+        "sentiment": -0.2858,
+        "oi": 318608.0,
+        "noncomm_long": 73520.0,
+        "noncomm_short": 132356.0
+      },
+      "event_time": "2026-09-08T12:00:00+00:00",
+      "available_at": "2026-09-11T21:00:00+00:00",
+      "retrieval_at": "2026-11-10T07:21:58.114753+00:00",
+      "vintage": "v1",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "cot_jpy_20260908",
+      "source": "cot",
+      "request": "JPY",
+      "payload": {
+        "sentiment": 0.0311,
+        "oi": 499635.0,
+        "noncomm_long": 178791.0,
+        "noncomm_short": 167995.0
+      },
+      "event_time": "2026-09-08T12:00:00+00:00",
+      "available_at": "2026-09-11T21:00:00+00:00",
+      "retrieval_at": "2026-11-10T07:21:58.114753+00:00",
+      "vintage": "v1",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "cot_aud_20260915",
+      "source": "cot",
+      "request": "AUD",
+      "payload": {
+        "sentiment": -0.1454,
+        "oi": 493141.0,
+        "noncomm_long": 114312.0,
+        "noncomm_short": 153218.0
+      },
+      "event_time": "2026-09-15T12:00:00+00:00",
+      "available_at": "2026-09-18T21:00:00+00:00",
+      "retrieval_at": "2026-11-10T07:21:58.114753+00:00",
+      "vintage": "v1",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "cot_eur_20260915",
+      "source": "cot",
+      "request": "EUR",
+      "payload": {
+        "sentiment": -0.0607,
+        "oi": 920035.0,
+        "noncomm_long": 209000.0,
+        "noncomm_short": 235993.0
+      },
+      "event_time": "2026-09-15T12:00:00+00:00",
+      "available_at": "2026-09-18T21:00:00+00:00",
+      "retrieval_at": "2026-11-10T07:21:58.114753+00:00",
+      "vintage": "v1",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "cot_gbp_20260915",
+      "source": "cot",
+      "request": "GBP",
+      "payload": {
+        "sentiment": -0.2975,
+        "oi": 314293.0,
+        "noncomm_long": 69331.0,
+        "noncomm_short": 128046.0
+      },
+      "event_time": "2026-09-15T12:00:00+00:00",
+      "available_at": "2026-09-18T21:00:00+00:00",
+      "retrieval_at": "2026-11-10T07:21:58.114753+00:00",
+      "vintage": "v1",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "cot_jpy_20260915",
+      "source": "cot",
+      "request": "JPY",
+      "payload": {
+        "sentiment": 0.3385,
+        "oi": 542802.0,
+        "noncomm_long": 237951.0,
+        "noncomm_short": 117592.0
+      },
+      "event_time": "2026-09-15T12:00:00+00:00",
+      "available_at": "2026-09-18T21:00:00+00:00",
+      "retrieval_at": "2026-11-10T07:21:58.114753+00:00",
+      "vintage": "v1",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "cot_aud_20260922",
+      "source": "cot",
+      "request": "AUD",
+      "payload": {
+        "sentiment": -0.1774,
+        "oi": 306488.0,
+        "noncomm_long": 108533.0,
+        "noncomm_short": 155347.0
+      },
+      "event_time": "2026-09-22T12:00:00+00:00",
+      "available_at": "2026-09-25T21:00:00+00:00",
+      "retrieval_at": "2026-11-10T07:21:58.114753+00:00",
+      "vintage": "v1",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "cot_eur_20260922",
+      "source": "cot",
+      "request": "EUR",
+      "payload": {
+        "sentiment": -0.106,
+        "oi": 821689.0,
+        "noncomm_long": 220708.0,
+        "noncomm_short": 273042.0
+      },
+      "event_time": "2026-09-22T12:00:00+00:00",
+      "available_at": "2026-09-25T21:00:00+00:00",
+      "retrieval_at": "2026-11-10T07:21:58.114753+00:00",
+      "vintage": "v1",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "cot_gbp_20260922",
+      "source": "cot",
+      "request": "GBP",
+      "payload": {
+        "sentiment": -0.4312,
+        "oi": 244925.0,
+        "noncomm_long": 54455.0,
+        "noncomm_short": 137023.0
+      },
+      "event_time": "2026-09-22T12:00:00+00:00",
+      "available_at": "2026-09-25T21:00:00+00:00",
+      "retrieval_at": "2026-11-10T07:21:58.114753+00:00",
+      "vintage": "v1",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "cot_jpy_20260922",
+      "source": "cot",
+      "request": "JPY",
+      "payload": {
+        "sentiment": 0.2303,
+        "oi": 378701.0,
+        "noncomm_long": 192274.0,
+        "noncomm_short": 120292.0
+      },
+      "event_time": "2026-09-22T12:00:00+00:00",
+      "available_at": "2026-09-25T21:00:00+00:00",
+      "retrieval_at": "2026-11-10T07:21:58.114753+00:00",
+      "vintage": "v1",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "cot_aud_20260929",
+      "source": "cot",
+      "request": "AUD",
+      "payload": {
+        "sentiment": -0.2238,
+        "oi": 309800.0,
+        "noncomm_long": 109690.0,
+        "noncomm_short": 172929.0
+      },
+      "event_time": "2026-09-29T12:00:00+00:00",
+      "available_at": "2026-10-02T21:00:00+00:00",
+      "retrieval_at": "2026-11-10T07:21:58.114753+00:00",
+      "vintage": "v1",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "cot_eur_20260929",
+      "source": "cot",
+      "request": "EUR",
+      "payload": {
+        "sentiment": -0.1172,
+        "oi": 853959.0,
+        "noncomm_long": 238183.0,
+        "noncomm_short": 301439.0
+      },
+      "event_time": "2026-09-29T12:00:00+00:00",
+      "available_at": "2026-10-02T21:00:00+00:00",
+      "retrieval_at": "2026-11-10T07:21:58.114753+00:00",
+      "vintage": "v1",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "cot_gbp_20260929",
+      "source": "cot",
+      "request": "GBP",
+      "payload": {
+        "sentiment": -0.5238,
+        "oi": 251740.0,
+        "noncomm_long": 41396.0,
+        "noncomm_short": 132471.0
+      },
+      "event_time": "2026-09-29T12:00:00+00:00",
+      "available_at": "2026-10-02T21:00:00+00:00",
+      "retrieval_at": "2026-11-10T07:21:58.114753+00:00",
+      "vintage": "v1",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "cot_jpy_20260929",
+      "source": "cot",
+      "request": "JPY",
+      "payload": {
+        "sentiment": 0.1866,
+        "oi": 360720.0,
+        "noncomm_long": 176266.0,
+        "noncomm_short": 120826.0
+      },
+      "event_time": "2026-09-29T12:00:00+00:00",
+      "available_at": "2026-10-02T21:00:00+00:00",
+      "retrieval_at": "2026-11-10T07:21:58.114753+00:00",
+      "vintage": "v1",
+      "schema_version": "1.0"
+    }
+  ]
+}

@@ -1,0 +1,29 @@
+{
+  "meta": {
+    "source": "bank_of_england_mpc",
+    "source_urls": [
+      "https://www.bankofengland.co.uk/monetary-policy/upcoming-mpc-dates",
+      "https://www.bankofengland.co.uk/monetary-policy-summary-and-minutes/2026/september-2026"
+    ],
+    "collected_at_utc": "2026-11-10T07:27:25.000000+00:00",
+    "note": "Bank of England MPC decisions Q3 2026. Official BoE 2026 schedule contains no August 2026 MPC meeting (scheduled dates: Feb, Mar, Apr, Jun, Jul, Sep, Nov, Dec), so no August record is emitted per the PIT 'omit if unverifiable' rule. September MPC announcement Thursday 17 September 2026 at 12:00 UK time (BST, UTC+1) = 11:00 UTC. available_at = announcement time (first knowable). No trading, read-only."
+  },
+  "records": [
+    {
+      "id": "cal_gbp_20260917",
+      "source": "calendar",
+      "request": "GBP",
+      "payload": {
+        "impact": "high",
+        "time": "2026-09-17T11:00:00+00:00",
+        "date": "2026-09-17",
+        "title": "BoE Policy Decision (September 2026)"
+      },
+      "event_time": "2026-09-17T11:00:00+00:00",
+      "available_at": "2026-09-17T11:00:00+00:00",
+      "retrieval_at": "2026-11-10T07:27:25.000000+00:00",
+      "vintage": "v1",
+      "schema_version": "1.0"
+    }
+  ]
+}

@@ -1,0 +1,42 @@
+{
+  "meta": {
+    "source": "multicurrency pilot (phase 2 ext)",
+    "collected_at_utc": "2026-11-10T07:21:58.114753+00:00",
+    "note": "COT/fund real; news verified subset (USD official, JPY via cited official BoJ date); EUR/GBP/AUD news pending licensed archive Deduped BoJ 2026-09-18 record (superseded by news_jpy_q3_2026.json).",
+    "deduped_at_utc": "2026-11-10T07:50:25.862730+00:00"
+  },
+  "records": [
+    {
+      "id": "cal_usd_20260729",
+      "source": "calendar",
+      "request": "USD",
+      "payload": {
+        "impact": "high",
+        "time": "2026-07-29T18:00:00+00:00",
+        "date": "2026-07-29",
+        "title": "FOMC Rate Decision (July 2026)"
+      },
+      "event_time": "2026-07-29T18:00:00+00:00",
+      "available_at": "2026-07-29T18:00:00+00:00",
+      "retrieval_at": "2026-11-10T07:21:58.114753+00:00",
+      "vintage": "v1",
+      "schema_version": "1.0"
+    },
+    {
+      "id": "cal_usd_20260916",
+      "source": "calendar",
+      "request": "USD",
+      "payload": {
+        "impact": "high",
+        "time": "2026-09-16T18:00:00+00:00",
+        "date": "2026-09-16",
+        "title": "FOMC Rate Decision (September 2026)"
+      },
+      "event_time": "2026-09-16T18:00:00+00:00",
+      "available_at": "2026-09-16T18:00:00+00:00",
+      "retrieval_at": "2026-11-10T07:21:58.114753+00:00",
+      "vintage": "v1",
+      "schema_version": "1.0"
+    }
+  ]
+}
