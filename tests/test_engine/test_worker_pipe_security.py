@@ -36,7 +36,7 @@ def test_pipe_descriptor_has_only_two_protected_aces():
         finally:
             kernel.LocalFree(ctypes.cast(out, ctypes.c_void_p))
     assert sddl == (
-        f"D:P(A;;0x100003;;;{ENGINE_SID})"
+        f"D:P(A;;0x100083;;;{ENGINE_SID})"
         f"(A;;FA;;;{WORKER_SID})"
     )
 
@@ -46,4 +46,5 @@ def test_client_cannot_create_pipe_instances():
 
     assert ENGINE_PIPE_ACCESS & 0x0004 == 0
     assert ENGINE_PIPE_ACCESS & 0x0003 == 0x0003
+    assert ENGINE_PIPE_ACCESS & 0x0080 == 0x0080
     assert WORKER_PIPE_ACCESS & 0x0004 == 0x0004
