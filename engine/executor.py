@@ -370,45 +370,46 @@ class PaperExecutor(Executor):
             "status": TRADE_OPEN,
             "ts": utc_now_iso(),
         }
-        self._positions[ticket] = position
-
         if self.journal:
-            self.journal.upsert_position(
-                ticket=ticket, symbol=request.symbol, side=request.side,
-                volume=request.volume, price_open=price, price_current=price,
-                sl=request.sl, tp=request.tp, profit=0.0, magic=request.magic,
-            )
-            self.journal.execute(
-                "INSERT INTO trades (ticket, symbol, side, volume, entry_price, "
-                "sl, tp, status, magic, broker, ts, updated_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (ticket, request.symbol, request.side, request.volume, price,
-                 request.sl, request.tp, TRADE_OPEN, request.magic, "PAPER",
-                 position["ts"], position["ts"]),
-            )
-            decision_id = getattr(risk_approved, "decision_id", "") or ""
-            self.journal.log_event("trade", "paper order filled",
-                                   source="executor",
-                                   context={"ticket": ticket,
-                                            "symbol": request.symbol,
-                                            "price": price,
-                                            "decision_id": decision_id})
-            if decision_id:
-                self.journal.log_lifecycle(
-                    Journal.LIFECYCLE_ORDER_SENT,
-                    f"TEST PAPER order sent {request.symbol} "
-                    f"{request.side} @{price}" if "TEST" in (request.comment or "")
-                    else f"paper order sent {request.symbol} "
-                    f"{request.side} @{price}",
-                    decision_id=decision_id, source="executor",
-                    context={"ticket": ticket, "symbol": request.symbol,
-                             "price": price})
-                self.journal.log_lifecycle(
-                    Journal.LIFECYCLE_ORDER_FILLED,
-                    f"paper order filled {request.symbol} ticket={ticket}",
-                    decision_id=decision_id, source="executor",
-                    context={"ticket": ticket, "symbol": request.symbol,
-                             "price": price})
+            with self.journal.transaction():
+                self.journal.upsert_position(
+                    ticket=ticket, symbol=request.symbol, side=request.side,
+                    volume=request.volume, price_open=price, price_current=price,
+                    sl=request.sl, tp=request.tp, profit=0.0, magic=request.magic,
+                )
+                self.journal.execute(
+                    "INSERT INTO trades (ticket, symbol, side, volume, entry_price, "
+                    "sl, tp, status, magic, broker, ts, updated_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (ticket, request.symbol, request.side, request.volume, price,
+                     request.sl, request.tp, TRADE_OPEN, request.magic, "PAPER",
+                     position["ts"], position["ts"]),
+                )
+                decision_id = getattr(risk_approved, "decision_id", "") or ""
+                self.journal.log_event("trade", "paper order filled",
+                                       source="executor",
+                                       context={"ticket": ticket,
+                                                "symbol": request.symbol,
+                                                "price": price,
+                                                "decision_id": decision_id})
+                if decision_id:
+                    self.journal.log_lifecycle(
+                        Journal.LIFECYCLE_ORDER_SENT,
+                        f"TEST PAPER order sent {request.symbol} "
+                        f"{request.side} @{price}" if "TEST" in (request.comment or "")
+                        else f"paper order sent {request.symbol} "
+                        f"{request.side} @{price}",
+                        decision_id=decision_id, source="executor",
+                        context={"ticket": ticket, "symbol": request.symbol,
+                                 "price": price})
+                    self.journal.log_lifecycle(
+                        Journal.LIFECYCLE_ORDER_FILLED,
+                        f"paper order filled {request.symbol} ticket={ticket}",
+                        decision_id=decision_id, source="executor",
+                        context={"ticket": ticket, "symbol": request.symbol,
+                                 "price": price})
+
+        self._positions[ticket] = position
 
         return ExecutionResult(ok=True, status=TRADE_OPEN, ticket=ticket,
                                price=price, mode=MODE_PAPER,
