@@ -64,6 +64,10 @@ def broker_account_state(gateway, journal, risk: RiskEngine, symbol: str,
                     getattr(info, "trade_tick_value", None), f"{name} tick value"),
                 "trade_tick_size": _positive_number(
                     getattr(info, "trade_tick_size", None), f"{name} tick size"),
+                "trade_contract_size": getattr(info, "trade_contract_size", None),
+                "volume_min": getattr(info, "volume_min", None),
+                "volume_max": getattr(info, "volume_max", None),
+                "volume_step": getattr(info, "volume_step", None),
             }
         except RiskConfigError:
             if name == symbol.upper():

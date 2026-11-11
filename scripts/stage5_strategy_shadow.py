@@ -85,6 +85,8 @@ class Candidate:
     trigger: dict
     filters: dict
     ts_utc: str
+    sizing: str = "shadow_non_broker"
+    lots: float | None = None
 
 
 def load_bars(path: Path) -> pd.DataFrame:
@@ -138,7 +140,8 @@ def _size(entry: float, atr: float) -> tuple[float, int]:
     return round(fraction, 6), units
 
 
-def blend(verdict, entry: float, atr: float) -> Candidate | None:
+def blend(verdict, entry: float, atr: float, *, risk_engine=None,
+          equity: float | None = None) -> Candidate | None:
     """Apply T1/F1/F2/S1 to a brain verdict; None when blocked."""
     agents = {a.get("agent"): a for a in (verdict.agents or [])}
     t = agents.get("02")
@@ -182,12 +185,48 @@ def blend(verdict, entry: float, atr: float) -> Candidate | None:
         filters["06"] = {"label": None, "blocked": False, "filter_unavailable": True}
         reasons.append("MACRO_UNAVAILABLE")
 
-    fraction, units = _size(entry, atr)
+    symbol = verdict.symbol if hasattr(verdict, "symbol") else "?"
+    spec = risk_engine._spec_for(symbol) if risk_engine is not None else None
+    required = ("trade_tick_value", "trade_tick_size", "trade_contract_size",
+                "volume_min", "volume_max", "volume_step")
+    if spec is not None and all(spec.get(key) is not None for key in required):
+        from engine.sizing import LotSizer
+        from ui.risk_calc import SymbolSpec
+
+        values = {key: float(spec[key]) for key in required}
+        if (not all(np.isfinite(value) and value > 0 for value in values.values())
+                or values["volume_max"] < values["volume_min"]
+                or equity is None or not np.isfinite(equity) or equity <= 0
+                or not np.isfinite(entry) or entry <= 0
+                or not np.isfinite(atr) or atr <= 0):
+            raise ValueError(f"{symbol}: invalid broker sizing inputs")
+        broker_spec = SymbolSpec(
+            symbol=symbol, category="", digits=0, point=values["trade_tick_size"],
+            tick_size=values["trade_tick_size"],
+            tick_value_loss=values["trade_tick_value"],
+            contract_size=values["trade_contract_size"],
+            volume_min=values["volume_min"], volume_max=values["volume_max"],
+            volume_step=values["volume_step"])
+        distance = ATR_K * atr
+        risk_per_lot = distance / broker_spec.tick_size * broker_spec.tick_value_loss
+        cap_lots = MAX_POSITION_FRACTION * equity / (entry * broker_spec.contract_size)
+        budget = min(equity * RISK_FRACTION, cap_lots * risk_per_lot)
+        result = LotSizer(broker_spec).size(entry, entry - distance, risk_budget=budget)
+        if not result.ok:
+            return None
+        lots = result.lots
+        units = int(lots * broker_spec.contract_size)
+        fraction = round(lots * broker_spec.contract_size * entry / equity, 6)
+        sizing = "broker"
+    else:
+        fraction, units = _size(entry, atr)
+        lots = None
+        sizing = "shadow_non_broker"
     if units <= 0:
         return None
 
     return Candidate(
-        symbol=verdict.symbol if hasattr(verdict, "symbol") else "?",
+        symbol=symbol,
         direction=direction,
         size_fraction=fraction,
         units=units,
@@ -196,10 +235,12 @@ def blend(verdict, entry: float, atr: float) -> Candidate | None:
                  "confidence": conf},
         filters=filters,
         ts_utc="",
+        sizing=sizing,
+        lots=lots,
     )
 
 
-def main() -> int:
+def main(*, risk_engine=None, equity: float | None = None) -> int:
     store = build_store()
     candidates = 0
     from engine.journal import Journal
@@ -216,7 +257,8 @@ def main() -> int:
                     verdict = brain.evaluate(symbol, frame, pit_context_for(ts))
                     entry = float(frame["close"].iloc[-1])
                     atr = _atr(frame)
-                    cand = blend(verdict, entry, atr)
+                    cand = blend(verdict, entry, atr, risk_engine=risk_engine,
+                                 equity=equity)
                     if cand is None:
                         continue
                     cand.ts_utc = ts.isoformat()
@@ -232,7 +274,8 @@ def main() -> int:
                             "direction": cand.direction,
                             "size": {"fraction": cand.size_fraction,
                                      "units": cand.units,
-                                     "basis": "risk_fixed_fraction"},
+                                     "basis": "risk_fixed_fraction",
+                                     "sizing": cand.sizing, "lots": cand.lots},
                             "reason": cand.reason,
                             "trigger": cand.trigger,
                             "filters": cand.filters,

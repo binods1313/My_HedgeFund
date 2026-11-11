@@ -138,6 +138,7 @@ class OrderRequest:
     magic: int = 100100
     entry: float | None = None
     strategy_version: str = STRATEGY_VERSION
+    sizing: str | None = None
 
     def __post_init__(self):
         if self.side not in ("BUY", "SELL"):
@@ -161,6 +162,8 @@ def order_fingerprint(request: OrderRequest) -> str:
     values = (request.symbol.upper(), request.side.upper(), repr(request.volume),
               repr(request.entry), repr(request.sl), repr(request.tp or 0.0),
               request.strategy_version)
+    if request.sizing is not None:
+        values += (request.sizing,)
     return hashlib.sha256("|".join(values).encode("utf-8")).hexdigest()
 
 
@@ -261,7 +264,8 @@ class Executor(ABC):
     @abstractmethod
     def prepare_order(self, symbol: str, side: str, volume: float, sl: float,
                       tp: float | None = None, comment: str = "",
-                      entry: float | None = None) -> OrderRequest:
+                      entry: float | None = None,
+                      sizing: str | None = None) -> OrderRequest:
         """Build and validate an OrderRequest."""
 
     @abstractmethod
@@ -307,6 +311,8 @@ class Executor(ABC):
                 risk_approved.approval_ref, decision_id, risk_approved.fingerprint)
         except ApprovalTokenError as exc:
             raise ExecutionRejected(str(exc)) from exc
+        if request.sizing == "shadow_non_broker":
+            raise ExecutionRejected("shadow_non_broker sizing requires broker re-sizing")
         if not risk_approved.approved:
             raise ExecutionRejected("risk decision was not approved")
         if order_fingerprint(request) != risk_approved.fingerprint:
@@ -396,7 +402,8 @@ class PaperExecutor(Executor):
 
     def prepare_order(self, symbol: str, side: str, volume: float, sl: float,
                       tp: float | None = None, comment: str = "",
-                      entry: float | None = None) -> OrderRequest:
+                      entry: float | None = None,
+                      sizing: str | None = None) -> OrderRequest:
         if entry is None:
             bid, ask = self._quote(symbol)
             entry = ask if side.upper() == "BUY" else bid
@@ -405,7 +412,8 @@ class PaperExecutor(Executor):
         return OrderRequest(symbol=symbol.upper(), side=side.upper(),
                             volume=float(volume), sl=float(sl),
                             tp=float(tp) if tp else None,
-                            comment=comment or "paper", entry=float(entry))
+                            comment=comment or "paper", entry=float(entry),
+                            sizing=sizing)
 
     def _quote(self, symbol: str) -> tuple[float, float]:
         if self.tick_provider is None:
@@ -724,7 +732,8 @@ class LiveExecutor(Executor):
 
     def prepare_order(self, symbol: str, side: str, volume: float, sl: float,
                       tp: float | None = None, comment: str = "",
-                      entry: float | None = None) -> OrderRequest:
+                      entry: float | None = None,
+                      sizing: str | None = None) -> OrderRequest:
         if entry is None:
             if self.gateway is None:
                 raise ExecutionRejected("LiveExecutor has no gateway")
@@ -737,7 +746,8 @@ class LiveExecutor(Executor):
         return OrderRequest(symbol=symbol.upper(), side=side.upper(),
                             volume=float(volume), sl=float(sl),
                             tp=float(tp) if tp else None,
-                            comment=comment or "engine", entry=float(entry))
+                            comment=comment or "engine", entry=float(entry),
+                            sizing=sizing)
 
     def submit(self, request: OrderRequest,
                risk_approved: RiskApproval) -> ExecutionResult:

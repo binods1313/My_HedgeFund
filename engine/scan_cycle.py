@@ -191,6 +191,10 @@ def _preload_specs(journal: Journal, risk_engine: Any,
              existing[name] = {
                  "trade_tick_value": tick_value,
                  "trade_tick_size": tick_size,
+                 "trade_contract_size": getattr(info, "trade_contract_size", None),
+                 "volume_min": getattr(info, "volume_min", None),
+                 "volume_max": getattr(info, "volume_max", None),
+                 "volume_step": getattr(info, "volume_step", None),
              }
          else:
              journal.log_event(
