@@ -9,6 +9,7 @@ from engine.executor import PaperExecutor, RiskApproval
 from engine.journal import Journal
 from engine.risk import AccountState, OrderIntent, RiskEngine
 from engine.test_signal import TEST_TAG, SignalInjectRefused, inject_test_signal
+from test_engine.approval_support import bound_approval
 
 
 class StubTick:
@@ -54,9 +55,9 @@ def test_paper_positions_survive_reconcile(journal):
     risk = RiskEngine(journal)
     decision = risk.evaluate(_intent(), _account())
     assert decision.approved
-    approval = RiskApproval.from_decision(decision, "EURUSD")
     request = executor.prepare_order("EURUSD", "BUY", 0.01, 1.09500,
                                      1.10500, comment="gate proof")
+    approval = bound_approval(journal, request, "gate-proof")
     result = executor.submit(request, approval)
     assert result.ok
     assert journal.positions()

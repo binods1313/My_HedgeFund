@@ -20,6 +20,9 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from engine.journal import resolve_db_path
 
 
+STRATEGY_VERSION = "1.0.0"
+
+
 class StrictModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

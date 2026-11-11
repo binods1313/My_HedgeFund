@@ -99,7 +99,7 @@ def test_journal_migrate_false_raises_and_does_not_create_scan_symbols(tmp_path)
     version, tables = _version_and_tables(path)
     assert version == 2
     assert "scan_symbols" not in tables
-    assert SCHEMA_VERSION == 4
+    assert SCHEMA_VERSION == 5
 
 
 def test_a_missing_file_is_created_at_the_current_schema(tmp_path):

@@ -724,6 +724,13 @@ class Gateway:
             result = self.call("positions_get", func)
         return list(result) if result else []
 
+    def positions_get_for_risk(self) -> list:
+        """Return all broker positions, distinguishing an error from no positions."""
+        result = self.call("positions_get", self._mt5_or_raise().positions_get)
+        if result is None:
+            raise GatewayError("broker positions unavailable for risk evaluation")
+        return list(result)
+
     def close_position(self, ticket: int) -> OrderResult:
         """Close one position. Routed through send_order for reconciliation."""
         position = self.positions_get(ticket=ticket)

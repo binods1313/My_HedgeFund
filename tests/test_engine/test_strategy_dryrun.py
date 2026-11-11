@@ -296,6 +296,7 @@ class TestRiskApproval:
         from engine.executor import ExecutionRejected, PaperExecutor
 
         ex = PaperExecutor(journal=None, tick_provider=lambda s: None)
-        request = ex.prepare_order("EURUSD", "BUY", 0.01, 1.09500)
+        request = ex.prepare_order("EURUSD", "BUY", 0.01, 1.09500,
+                                   entry=1.10000)
         with pytest.raises(ExecutionRejected):
             ex.submit(request, risk_approved=True)   # type: ignore[arg-type]

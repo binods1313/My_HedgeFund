@@ -113,7 +113,7 @@ def test_handle_approval_message_rejects_unauthorized_chat():
 # 5. YES executes exactly once, duplicate returns already_processed
 # ---------------------------------------------------------------------------
 
-def test_yes_executes_once_duplicate_returns_already_processed(monkeypatch):
+def test_unbound_yes_fails_closed_and_cannot_be_retried(monkeypatch):
     import engine.notifications.telegram_service as svc
 
     monkeypatch.setattr(svc, "_telegram_initialized", True)
@@ -139,7 +139,7 @@ def test_yes_executes_once_duplicate_returns_already_processed(monkeypatch):
     risk = RiskEngine()
     result1 = asyncio.run(process_yes_approval("T2", FakeExecutor(),
                                                gateway=gateway, risk_engine=risk))
-    assert result1 == "executed"
+    assert result1 == "executor_error"
 
     result2 = asyncio.run(process_yes_approval("T2", FakeExecutor()))
     assert result2 == "already_processed"

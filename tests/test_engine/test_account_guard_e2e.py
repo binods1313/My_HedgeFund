@@ -222,6 +222,7 @@ class TestForeignPositionsCounted:
                 start_of_day_equity=100000.0,
                 peak_equity=100000.0,
                 open_trade_count=open_trade_count,
+                open_trades_per_symbol={"GBPUSD": open_trade_count},
                 total_open_risk=100.0,
                 unprotected_positions=0,
             )

@@ -470,6 +470,34 @@ class RiskEngine:
 
     # -- public API ------------------------------------------------------
 
+    def evaluate_approval(self, request, gateway, *, equity_tracker=None):
+        """Evaluate an exact order from current broker data and persist its identity."""
+        from engine.approval_risk import broker_account_state
+        from engine.executor import order_fingerprint
+
+        if self.journal is None or gateway is None:
+            raise RiskConfigError("approval requires a journal and broker gateway")
+        fingerprint = order_fingerprint(request)
+        info = gateway.symbol_info(request.symbol)
+        tick = gateway.symbol_info_tick(request.symbol)
+        spread = spread_points_from_quote(tick, getattr(info, "point", None))
+        quote = tick.ask if request.side == "BUY" else tick.bid
+        if float(quote) != request.entry:
+            raise RiskConfigError("order entry changed; fresh approval required")
+        account = broker_account_state(
+            gateway, self.journal, self, request.symbol, equity_tracker=equity_tracker)
+        intent = self.build_order_intent(
+            symbol=request.symbol, side=request.side, volume=request.volume,
+            entry_price=request.entry, stop_loss=request.sl, spread_points=spread,
+        )
+        decision = self.evaluate(intent, account)
+        decision_id = self.journal.record_risk_decision(
+            symbol=request.symbol, approved=decision.approved,
+            reasons=decision.violations or decision.reasons,
+            order_fingerprint=fingerprint,
+        )
+        return decision, decision_id
+
     def evaluate(self, intent: OrderIntent,
                  account: AccountState) -> RiskDecision:
         """Assess one order. Fail-closed on anything it cannot evaluate."""
@@ -523,6 +551,14 @@ class RiskEngine:
         counts = account.open_trades_per_symbol
         if counts is None and account.open_trade_count:
             check(False, "per-symbol open position counts are unavailable")
+        elif counts is not None and (
+            not isinstance(counts, dict) or
+            any(not isinstance(symbol, str) or not symbol or symbol != symbol.upper()
+                or isinstance(count, bool) or not isinstance(count, int) or count < 0
+                for symbol, count in counts.items()) or
+            sum(counts.values()) != account.open_trade_count
+        ):
+            check(False, "per-symbol open position counts are inconsistent")
         else:
             symbol_count = (counts or {}).get(intent.symbol.upper(), 0)
             check(symbol_count < self.limits.max_open_trades_per_symbol,

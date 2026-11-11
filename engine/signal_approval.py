@@ -10,7 +10,8 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Callable
 
-from engine.executor import ExecutionRejected, PaperExecutor, RiskApproval
+from engine.executor import ExecutionRejected, PaperExecutor, RiskApproval, order_fingerprint
+from engine.config import STRATEGY_VERSION
 from engine.journal import (
     STATE_EMERGENCY_STOP,
     STATE_PAUSED,
@@ -19,7 +20,7 @@ from engine.journal import (
 )
 from engine.commands import CommandOutcome
 from engine.journal import CMD_DONE, CMD_FAILED
-from engine.risk import RiskConfigError, spread_points_from_quote
+from engine.risk import RiskConfigError, RiskLimits, gateway_spread_points
 
 _DRIFT_FRACTION = 0.5
 
@@ -39,10 +40,17 @@ class ApprovalContext:
     market_view: Callable[[str], dict]
     spec_provider: Callable[[str], dict | None] | None = None
     decided_by: str = "engine"
+    gateway: Any = None
+    equity_tracker: Any = None
 
     @classmethod
     def from_engine(cls, engine) -> "ApprovalContext":
         gateway = getattr(engine, "gateway", None)
+        risk = getattr(engine, "risk", None)
+        config_risk = getattr(getattr(engine, "config", None), "risk", None)
+        if risk is None or config_risk is None:
+            raise RiskConfigError("approval risk engine and configuration are required")
+        risk.limits = RiskLimits.from_config(config_risk.model_dump())
 
         def tick(symbol: str):
             if gateway is None:
@@ -88,12 +96,14 @@ class ApprovalContext:
                 or getattr(engine, "_account_verified", False)
             ),
             account=getattr(engine, "account", None),
-            risk=getattr(engine, "risk", None),
+            risk=risk,
             executor=getattr(engine, "executor", None),
             tick_provider=tick,
             market_view=view,
             spec_provider=spec,
             decided_by="engine",
+            gateway=gateway,
+            equity_tracker=getattr(engine, "equity_tracker", None),
         )
 
 
@@ -125,6 +135,9 @@ def _handle(ctx: ApprovalContext, params: dict, *, approve: bool) -> CommandOutc
                        ctx.decided_by, "operator rejected")
         return CommandOutcome(ok=True, status=CMD_DONE,
                               result="rejected", reason="")
+
+    if row["strategy_version"] != STRATEGY_VERSION:
+        return _fail("strategy version changed or unavailable", decision_id=decision_id)
 
     blocked = _entry_blocked(ctx)
     if blocked:
@@ -164,27 +177,21 @@ def _handle(ctx: ApprovalContext, params: dict, *, approve: bool) -> CommandOutc
                            ctx.decided_by, "drift")
             return _fail("drift", decision_id=decision_id)
 
-    if ctx.risk is None or ctx.account is None:
+    if ctx.risk is None or ctx.gateway is None or ctx.risk.journal is not ctx.journal:
         return _fail("risk gate unavailable", decision_id=decision_id)
-    spread_spec = ctx.spec_provider(symbol) if ctx.spec_provider else None
+    if not isinstance(ctx.executor, PaperExecutor):
+        return _fail("PAPER executor required", decision_id=decision_id)
     try:
-        spread = spread_points_from_quote(
-            tick, spread_spec.get("point") if spread_spec else None)
-    except RiskConfigError as exc:
-        return _fail(f"risk gate: {exc}", decision_id=decision_id)
-    if ctx.risk._spec_for(symbol) is None and ctx.spec_provider is not None:
-        loaded = ctx.spec_provider(symbol)
-        if loaded:
-            merged = dict(getattr(ctx.risk, "_specs", {}) or {})
-            merged[symbol.upper()] = loaded
-            ctx.risk.set_symbol_specs(merged)
-    try:
-        intent = ctx.risk.build_order_intent(
-            symbol=symbol, side=direction, volume=volume,
-            entry_price=quote, stop_loss=stop, spread_points=spread,
+        request = ctx.executor.prepare_order(
+            symbol, direction, volume, stop,
+            float(take_profit) if take_profit else None,
+            comment="TEST SIGNAL" if int(row["is_test"] or 0) == 1 else "paper",
+            entry=entry,
         )
-        decision = ctx.risk.evaluate(intent, ctx.account)
-    except Exception as exc:  # noqa: BLE001
+        fingerprint = order_fingerprint(request)
+        decision, risk_decision_id = ctx.risk.evaluate_approval(
+            request, ctx.gateway, equity_tracker=ctx.equity_tracker)
+    except (RiskConfigError, ExecutionRejected, RuntimeError, TimeoutError, ValueError) as exc:
         return _fail(f"risk gate: {exc}", decision_id=decision_id)
     if not decision.approved:
         reason = "; ".join(getattr(decision, "violations", ()) or ()) or "risk"
@@ -192,15 +199,11 @@ def _handle(ctx: ApprovalContext, params: dict, *, approve: bool) -> CommandOutc
                        ctx.decided_by, reason)
         return _fail(reason, decision_id=decision_id)
 
-    if not isinstance(ctx.executor, PaperExecutor):
-        return _fail("PAPER executor required", decision_id=decision_id)
-
     try:
-        latest_spread = spread_points_from_quote(
-            ctx.tick_provider(symbol), spread_spec.get("point"))
+        latest_spread = gateway_spread_points(ctx.gateway, symbol)
         if latest_spread > ctx.risk.limits.default_max_spread_points:
             return _fail("spread exceeds limit", decision_id=decision_id)
-    except RiskConfigError as exc:
+    except (RiskConfigError, RuntimeError, TimeoutError) as exc:
         return _fail(f"risk gate: {exc}", decision_id=decision_id)
 
     claimed = ctx.journal.execute(
@@ -211,14 +214,11 @@ def _handle(ctx: ApprovalContext, params: dict, *, approve: bool) -> CommandOutc
     if getattr(claimed, "rowcount", 1) == 0:
         return _fail("already decided", decision_id=decision_id)
 
-    approval = RiskApproval(
-        approved=True, decision_id=decision_id, symbol=symbol)
-    comment = "TEST SIGNAL" if int(row["is_test"] or 0) == 1 else "paper"
     try:
-        request = ctx.executor.prepare_order(
-            symbol, direction, volume, stop,
-            float(take_profit) if take_profit else None,
-            comment=comment,
+        approval_ref = ctx.journal.issue_human_approval(risk_decision_id, fingerprint)
+        approval = RiskApproval(
+            approved=True, decision_id=str(risk_decision_id), symbol=symbol,
+            fingerprint=fingerprint, approval_ref=approval_ref, correlation_id=decision_id,
         )
         result = ctx.executor.submit(request, approval)
     except ExecutionRejected as exc:
@@ -264,7 +264,7 @@ def _finish_signal(journal: Journal, decision_id: str, status: str,
                    decided_by: str, reason: str) -> None:
     journal.execute(
         "UPDATE signals SET status = ?, decided_by = ?, decided_at = ?, "
-        "reject_reason = ? WHERE decision_id = ? AND status = 'PENDING'",
+        "reject_reason = ? WHERE decision_id = ? AND status IN ('PENDING', 'APPROVED')",
         (status, decided_by, utc_now_iso(), reason, decision_id),
     )
 

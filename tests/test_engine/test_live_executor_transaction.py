@@ -4,9 +4,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from engine.executor import LiveExecutor, RiskApproval
+from engine.executor import ExecutionRejected, LiveExecutor
 from engine.gateway import OrderOutcome, OrderResult, Resolution
 from engine.journal import Journal
+from test_engine.approval_support import bound_approval
 
 
 class FakeGateway:
@@ -46,7 +47,7 @@ def executor(journal, gateway):
 def submit(executor):
     request = executor.prepare_order("EURUSD", "BUY", 0.1, 1.09)
     return executor.submit(
-        request, RiskApproval(approved=True, decision_id="risk-decision-123")
+        request, bound_approval(executor.journal, request, "risk-decision-123")
     )
 
 
@@ -112,14 +113,14 @@ def test_live_submit_broker_rejection_writes_no_fill(journal, executor, gateway)
     assert journal.query("SELECT * FROM events") == []
 
 
-def test_live_submit_without_journal_preserves_existing_behavior(gateway):
+def test_live_submit_without_journal_is_refused(gateway):
+    from engine.executor import RiskApproval
+
     executor = LiveExecutor(gateway=gateway, live_confirmed=True)
-
-    result = submit(executor)
-
-    assert result.ok
-    assert result.ticket == 123
-    assert len(gateway.sent) == 1
+    request = executor.prepare_order("EURUSD", "BUY", 0.1, 1.09)
+    with pytest.raises(ExecutionRejected, match="journal"):
+        executor.submit(request, RiskApproval(approved=True))
+    assert gateway.sent == []
 
 
 def test_live_close_rolls_back_position_when_trade_update_fails(journal, executor, gateway):

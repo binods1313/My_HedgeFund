@@ -52,7 +52,7 @@ def test_v4_migration_rebuilds_signals_and_preserves_legacy_rows(tmp_path):
 
     journal = Journal(path)
     try:
-        assert journal.current_version() == 4
+        assert journal.current_version() == SCHEMA_VERSION
         rows = journal.query(
             "SELECT id, symbol, direction, score, bar_ts, ts, decision_id, "
             "status, strategy, timeframe FROM signals ORDER BY id")
@@ -123,7 +123,7 @@ def test_v4_migration_is_idempotent(tmp_path):
     try:
         before = [tuple(row) for row in journal.query(
             "SELECT id, decision_id, status FROM signals")]
-        assert journal.migrate() == SCHEMA_VERSION == 4
+        assert journal.migrate() == SCHEMA_VERSION
         after = [tuple(row) for row in journal.query(
             "SELECT id, decision_id, status FROM signals")]
         assert after == before
@@ -178,5 +178,5 @@ def test_interrupted_v4_migration_rolls_back_and_backup_is_recoverable(
 
 
 def test_v4_migration_table_has_expected_schema_version():
-    assert SCHEMA_VERSION == 4
+    assert SCHEMA_VERSION >= 4
     assert journal_module.MIGRATIONS[4] is journal_module.MIGRATION_4

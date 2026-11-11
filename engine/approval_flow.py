@@ -23,7 +23,7 @@ from typing import Any
 
 from engine.config import EngineConfig, read_mt5_credentials
 from engine.executor import ExecutionRejected, ExecutionResult, OrderRequest, \
-    RiskApproval, build_executor
+    RiskApproval, build_executor, order_fingerprint
 from engine.journal import Journal, utc_now_iso
 from engine.llm_client import Snapshot, Verdict, Validation, XAIClient
 from engine.notifications import (
@@ -74,6 +74,10 @@ class ApprovalFlow:
         self.journal = journal
         self.state_machine = state_machine
         self.risk_engine = risk_engine
+        if self.risk_engine.journal is None:
+            self.risk_engine.journal = journal
+        elif self.risk_engine.journal is not journal:
+            raise ApprovalError("risk engine and approval flow must share a journal")
         if getattr(config, "risk", None) is None:
             raise ApprovalError("risk configuration is required")
         self.risk_engine.limits = RiskLimits.from_config(config.risk.model_dump())
@@ -131,26 +135,16 @@ class ApprovalFlow:
 
         # -- Gate 3: risk gate ------------------------------------------------
         try:
-            spread_points = gateway_spread_points(self.gateway, symbol)
-        except (RiskConfigError, RuntimeError) as exc:
+            gateway_spread_points(self.gateway, symbol)
+            request = OrderRequest(
+                symbol=symbol.upper(), side=side.upper(), volume=float(lot_size),
+                entry=float(entry), sl=float(stop_loss), tp=float(take_profit),
+            )
+            risk_result, risk_decision_id = self.risk_engine.evaluate_approval(
+                request, self.gateway)
+        except (RiskConfigError, ExecutionRejected, RuntimeError, TimeoutError, ValueError) as exc:
             logger.warning("Risk gate blocked signal: %s", exc)
             return "blocked"
-        risk_result = self.risk_engine.evaluate(
-            OrderIntent.from_symbol_spec(
-                symbol=symbol,
-                side=side,
-                volume=lot_size,
-                entry_price=entry,
-                stop_loss=stop_loss,
-                tick_value=0.01,  # placeholder; real spec comes from broker
-                tick_size=0.00001,
-                spread_points=spread_points,
-            ),
-            AccountState(
-                equity=100_000.0,  # placeholder; real value from account
-                start_of_day_equity=100_000.0,
-            ),
-        )
         if not risk_result.approved:
             logger.warning("Risk gate rejected signal: %s",
                            "; ".join(risk_result.violations))
@@ -165,11 +159,11 @@ class ApprovalFlow:
             logger.warning("LLM validation REDUCED confidence for signal")
 
         # -- Gate 5: Telegram approval --------------------------------------
-        await self._submit_for_approval(symbol, side, confidence, entry,
-                                        stop_loss, take_profit, lot_size,
-                                        llm_decision.rationale)
+        trade_id = await self._submit_for_approval(
+            symbol, side, confidence, entry, stop_loss, take_profit, lot_size,
+            llm_decision.rationale, risk_decision_id, order_fingerprint(request))
 
-        trade = get_pending_trade("")
+        trade = get_pending_trade(trade_id)
         if trade is None:
             logger.error("Approval message sent but trade not stored")
             return "blocked"
@@ -206,7 +200,9 @@ class ApprovalFlow:
     async def _submit_for_approval(self, symbol: str, side: str,
                                    confidence: float, entry: float,
                                    stop_loss: float, take_profit: float,
-                                   lot_size: float, llm_rationale: str) -> None:
+                                   lot_size: float, llm_rationale: str,
+                                   risk_decision_id: int,
+                                   fingerprint: str) -> str:
         """Create a pending trade and request Telegram approval."""
 
         trade_id = uuid.uuid4().hex[:7]
@@ -235,6 +231,8 @@ class ApprovalFlow:
             confidence=confidence,
             rationale=llm_rationale,
             timemachine=tm_summary,
+            risk_decision_id=risk_decision_id,
+            fingerprint=fingerprint,
         )
 
         ok = store_pending_trade(trade, self.journal)
@@ -246,6 +244,7 @@ class ApprovalFlow:
             raise ApprovalError("failed to send telegram approval message")
 
         logger.info("Signal pending Telegram approval: %s", trade_id)
+        return trade_id
 
     async def process_yes(self, trade_id: str, executor=None,
                           journal=None) -> str:

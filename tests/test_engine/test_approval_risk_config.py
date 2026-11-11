@@ -29,3 +29,19 @@ def test_approval_flow_applies_all_configured_risk_limits():
 def test_approval_flow_refuses_missing_risk_config():
     with pytest.raises((ApprovalError, ValueError, AttributeError), match="risk"):
         build_flow(SimpleNamespace())
+
+
+def test_engine_signal_approval_applies_configured_limits():
+    from engine.signal_approval import ApprovalContext
+
+    limits = ConfigRiskLimits(max_open_trades_per_symbol=1,
+                              default_max_spread_points=7)
+    risk = RiskEngine()
+    engine = SimpleNamespace(
+        config=SimpleNamespace(mode="PAPER", risk=limits),
+        journal=None, state=SimpleNamespace(state="IDLE"),
+        gateway=None, guard=None, risk=risk, executor=None,
+    )
+    ApprovalContext.from_engine(engine)
+    assert risk.limits.max_open_trades_per_symbol == 1
+    assert risk.limits.default_max_spread_points == 7

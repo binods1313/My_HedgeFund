@@ -4,8 +4,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from engine.executor import PaperExecutor, RiskApproval
+from engine.executor import PaperExecutor
 from engine.journal import Journal
+from test_engine.approval_support import bound_approval
 
 
 @pytest.fixture
@@ -26,7 +27,7 @@ def executor(journal):
 def submit(executor):
     request = executor.prepare_order("EURUSD", "BUY", 0.1, 1.09)
     return executor.submit(
-        request, RiskApproval(approved=True, decision_id="risk-decision-123")
+        request, bound_approval(executor.journal, request, "risk-decision-123")
     )
 
 

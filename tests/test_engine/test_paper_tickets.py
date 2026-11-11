@@ -3,16 +3,13 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from engine.executor import PaperExecutor, RiskApproval
+from engine.executor import PaperExecutor
 from engine.journal import Journal, TRADE_CLOSED, utc_now_iso
+from test_engine.approval_support import bound_approval
 
 
 def ticks(symbol):
     return SimpleNamespace(bid=1.09990, ask=1.10000)
-
-
-def approve():
-    return RiskApproval(approved=True, decision_id="ticket-seed", symbol="EURUSD")
 
 
 def test_restarted_executor_mints_past_every_existing_ticket(tmp_path):
@@ -34,10 +31,8 @@ def test_restarted_executor_mints_past_every_existing_ticket(tmp_path):
 
     restarted = PaperExecutor(journal=journal, tick_provider=ticks)
     assert restarted._next_ticket >= 9_000_005
-    fill = restarted.submit(
-        restarted.prepare_order("EURUSD", "BUY", 0.01, 1.09500),
-        approve(),
-    )
+    request = restarted.prepare_order("EURUSD", "BUY", 0.01, 1.09500)
+    fill = restarted.submit(request, bound_approval(journal, request, "ticket-seed"))
     assert fill.ok, fill.message
     existing = {
         int(row["ticket"])

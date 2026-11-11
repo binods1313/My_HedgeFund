@@ -13,7 +13,9 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from engine.executor import ExecutionRejected, LiveGuard, PaperExecutor, RiskApproval
+from engine.executor import ExecutionRejected, LiveGuard, PaperExecutor
+from engine.journal import Journal
+from test_engine.approval_support import bound_approval
 from engine.indicators.structure import (
     MIN_LEG_ATR_MULTIPLE,
     OTE_HIGH,
@@ -450,36 +452,33 @@ class TestLiveGuard:
 class TestExecutorBlocksOnInvalidation:
     """The guard runs inside submit(), not as a suggestion."""
 
-    def _executor(self, breached: bool):
-        ex = PaperExecutor(journal=None,
+    def _executor(self, breached: bool, tmp_path):
+        ex = PaperExecutor(journal=Journal(tmp_path / "guard.db"),
                            tick_provider=lambda s: type(
                                "T", (), {"bid": 1.10000, "ask": 1.10002})())
         ex.live_guard = LiveGuard(
             invalidation_check=lambda s: breached)
         return ex
 
-    def _approval(self):
-        return RiskApproval(approved=True, symbol="EURUSD")
-
-    def test_a_breached_structure_prevents_the_fill(self):
-        ex = self._executor(breached=True)
+    def test_a_breached_structure_prevents_the_fill(self, tmp_path):
+        ex = self._executor(breached=True, tmp_path=tmp_path)
         request = ex.prepare_order("EURUSD", "BUY", 0.01, 1.09500)
         with pytest.raises(ExecutionRejected) as excinfo:
-            ex.submit(request, self._approval())
+            ex.submit(request, bound_approval(ex.journal, request))
         assert "swing anchor" in str(excinfo.value)
 
-    def test_a_clear_structure_fills(self):
-        ex = self._executor(breached=False)
+    def test_a_clear_structure_fills(self, tmp_path):
+        ex = self._executor(breached=False, tmp_path=tmp_path)
         request = ex.prepare_order("EURUSD", "BUY", 0.01, 1.09500)
-        result = ex.submit(request, self._approval())
+        result = ex.submit(request, bound_approval(ex.journal, request))
         assert result.ok is True
 
-    def test_invalidation_is_checked_before_the_fill(self):
+    def test_invalidation_is_checked_before_the_fill(self, tmp_path):
         """Ordering: the guard must run before a position exists."""
-        ex = self._executor(breached=True)
+        ex = self._executor(breached=True, tmp_path=tmp_path)
         request = ex.prepare_order("EURUSD", "BUY", 0.01, 1.09500)
         with pytest.raises(ExecutionRejected):
-            ex.submit(request, self._approval())
+            ex.submit(request, bound_approval(ex.journal, request))
         assert ex.positions() == [], (
             "a position was created despite the invalidation check"
         )

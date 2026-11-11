@@ -112,13 +112,26 @@ class TestApprovalMustComeFromTheGate:
         )
 
     def test_a_real_approval_proceeds(self, journal, risk):
+        from types import SimpleNamespace
+        from engine.equity import EquityTracker
+        from engine.executor import order_fingerprint
+
         ex = self._executor(journal)
         request = ex.prepare_order("EURUSD", "BUY", 0.10, 1.09900)
-        intent = risk.build_order_intent(
-            symbol="EURUSD", side="BUY", volume=0.10,
-            entry_price=1.10000, stop_loss=1.09900)
-        decision = risk.evaluate(intent, healthy())
-        approval = RiskApproval.from_decision(decision, "EURUSD")
+        EquityTracker(journal).observe(100_000.0)
+        gateway = SimpleNamespace(
+            account_info=lambda: SimpleNamespace(equity=100_000.0),
+            positions_get_for_risk=lambda: [],
+            symbol_info_tick=ticks,
+            symbol_info=lambda symbol: SimpleNamespace(
+                point=0.00001, **LIVE_SPECS[symbol]),
+        )
+        decision, decision_id = risk.evaluate_approval(request, gateway)
+        fingerprint = order_fingerprint(request)
+        approval_ref = journal.issue_human_approval(decision_id, fingerprint)
+        approval = RiskApproval(
+            approved=decision.approved, decision_id=str(decision_id),
+            symbol="EURUSD", fingerprint=fingerprint, approval_ref=approval_ref)
         assert approval.approved is True
 
         result = ex.submit(request, risk_approved=approval)

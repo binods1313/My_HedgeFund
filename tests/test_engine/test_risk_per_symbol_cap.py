@@ -54,3 +54,18 @@ def test_missing_per_symbol_counts_for_open_positions_fails_closed():
     decision = RiskEngine().evaluate(intent, account)
     assert not decision.approved
     assert any("per-symbol" in reason for reason in decision.violations)
+
+
+@pytest.mark.parametrize("counts", [{}, {"EURUSD": 0}, {"EURUSD": -1}])
+def test_inconsistent_per_symbol_counts_fail_closed(counts):
+    intent = OrderIntent(
+        symbol="EURUSD", side="BUY", volume=0.1, entry_price=1.1,
+        stop_loss=1.099, tick_value=1, tick_size=0.00001,
+    )
+    account = AccountState(
+        equity=100000, start_of_day_equity=100000, peak_equity=100000,
+        open_trade_count=1, open_trades_per_symbol=counts, total_open_risk=10,
+    )
+    decision = RiskEngine().evaluate(intent, account)
+    assert not decision.approved
+    assert any("per-symbol" in reason for reason in decision.violations)

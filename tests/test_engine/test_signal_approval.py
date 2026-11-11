@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import inspect
+import sqlite3
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
@@ -13,6 +14,8 @@ from engine.commands import (
     CommandProcessor,
 )
 from engine.executor import PaperExecutor
+from engine.config import STRATEGY_VERSION
+from engine.equity import EquityTracker
 from engine.journal import Journal, STATE_IDLE, STATE_PAUSED, STATE_EMERGENCY_STOP
 from engine.risk import AccountState, RiskEngine, RiskLimits
 from engine.signal_approval import ApprovalContext, handle_approve, handle_reject
@@ -50,16 +53,24 @@ def _pending(journal, *, decision_id="dec-1", expires=None, is_test=0,
         "INSERT INTO signals ("
         "  symbol, direction, score, bar_ts, ts, decision_id, status, "
         "  strategy, timeframe, entry_price, stop_loss, take_profit, "
-        "  volume, expires_at, blocks_json, is_test, test_tag) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "  volume, expires_at, blocks_json, is_test, test_tag, strategy_version) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         ("EURUSD", "BUY", 0.9, 1792389600, "2026-10-19T03:15:00+00:00",
          decision_id, "PENDING", "confluence", "M15", entry, sl, 1.11000,
-         volume, exp, "{}", is_test, TEST_TAG if is_test else None),
+         volume, exp, "{}", is_test, TEST_TAG if is_test else None, STRATEGY_VERSION),
     )
 
 
 def _ctx(journal, *, state=STATE_IDLE, mode="PAPER", account_ok=True):
     ex = PaperExecutor(journal=journal, tick_provider=ticks, state=state)
+    EquityTracker(journal).observe(100_000.0)
+    gateway = SimpleNamespace(
+        account_info=lambda: SimpleNamespace(equity=100_000.0),
+        positions_get_for_risk=lambda: [],
+        symbol_info_tick=ticks,
+        symbol_info=lambda symbol: SimpleNamespace(
+            trade_tick_value=1.0, trade_tick_size=0.00001, point=0.00001),
+    )
     return ApprovalContext(
         journal=journal, mode=mode, state=state, account_ok=account_ok,
         account=_account(), risk=_risk(journal), executor=ex,
@@ -67,6 +78,7 @@ def _ctx(journal, *, state=STATE_IDLE, mode="PAPER", account_ok=True):
         market_view=lambda s: {"market_open": True, "stale": False},
         spec_provider=lambda s: {"point": 0.00001},
         decided_by="test",
+        gateway=gateway,
     )
 
 
@@ -87,11 +99,36 @@ def test_approve_fills_paper_and_shares_the_decision_id(tmp_path):
     assert journal.open_position_count() == 1
 
 
+@pytest.mark.parametrize("column,value", [
+    ("symbol", "GBPUSD"), ("direction", "SELL"), ("entry_price", 1.10001),
+    ("stop_loss", 1.094), ("take_profit", 1.12), ("volume", 0.02),
+    ("strategy", "other"), ("strategy_version", "other"), ("decision_id", "other"),
+])
+def test_pending_signal_cannot_change_after_human_sees_it(tmp_path, column, value):
+    journal = _journal(tmp_path)
+    _pending(journal)
+    with pytest.raises(sqlite3.IntegrityError, match="immutable"):
+        journal.execute(f"UPDATE signals SET {column} = ? WHERE decision_id = 'dec-1'",
+                        (value,))
+    assert handle_approve(_ctx(journal), {"decision_id": "dec-1"}).ok
+
+
+def test_missing_or_changed_strategy_version_cannot_be_approved(tmp_path):
+    journal = _journal(tmp_path)
+    _pending(journal)
+    journal.execute("DROP TRIGGER protect_pending_signal_identity")
+    journal.execute("UPDATE signals SET strategy_version = NULL WHERE decision_id = 'dec-1'")
+    outcome = handle_approve(_ctx(journal), {"decision_id": "dec-1"})
+    assert not outcome.ok
+    assert journal.open_position_count() == 0
+
+
 def test_paper_signal_approval_blocks_wide_spread(tmp_path):
     journal = _journal(tmp_path)
     _pending(journal)
     ctx = _ctx(journal)
     ctx.tick_provider = lambda symbol: SimpleNamespace(bid=1.099, ask=1.1)
+    ctx.gateway.symbol_info_tick = ctx.tick_provider
     ctx.spec_provider = lambda symbol: {"point": 0.00001}
     result = handle_approve(ctx, {"decision_id": "dec-1"})
     assert not result.ok
@@ -103,6 +140,8 @@ def test_paper_signal_approval_blocks_missing_spread_point(tmp_path):
     _pending(journal)
     ctx = _ctx(journal)
     ctx.spec_provider = None
+    ctx.gateway.symbol_info = lambda symbol: SimpleNamespace(
+        trade_tick_value=1.0, trade_tick_size=0.00001, point=None)
     result = handle_approve(ctx, {"decision_id": "dec-1"})
     assert not result.ok
     assert journal.query_one("SELECT COUNT(*) AS n FROM trades")["n"] == 0
@@ -116,7 +155,7 @@ def test_paper_signal_approval_resamples_before_submit(tmp_path, second_tick):
     _pending(journal)
     ctx = _ctx(journal)
     samples = iter([ticks("EURUSD"), second_tick])
-    ctx.tick_provider = lambda symbol: next(samples)
+    ctx.gateway.symbol_info_tick = lambda symbol: next(samples)
     result = handle_approve(ctx, {"decision_id": "dec-1"})
     assert not result.ok
     assert journal.query_one("SELECT COUNT(*) AS n FROM trades")["n"] == 0

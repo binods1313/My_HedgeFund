@@ -26,6 +26,7 @@ from typing import Dict, Optional, Callable, Awaitable
 import requests
 
 from engine.journal import Journal, utc_now_iso
+from engine.config import STRATEGY_VERSION
 from engine.risk import RiskConfigError, gateway_spread_points
 from engine.journal import (
     TELEGRAM_SIGNAL_FOUND,
@@ -61,6 +62,9 @@ class PendingTrade:
     lot_size: float
     confidence: float
     rationale: str
+    risk_decision_id: int | None = None
+    fingerprint: str = ""
+    strategy_version: str = STRATEGY_VERSION
     created_at: datetime = field(default_factory=datetime.now)
     #: Optional Time Machine summary (advisory; appended to the approval message).
     timemachine: dict | None = field(default=None)
@@ -141,9 +145,11 @@ def _build_approval_message(trade: PendingTrade) -> str:
     msg = (f"🚀 Trade Setup Found\n\n"
            f"Symbol: {trade.symbol}\n"
            f"Direction: {trade.direction}\n"
-           f"Entry: {trade.entry:.2f}\n"
-           f"SL: {trade.stop_loss:.2f}\n"
-           f"TP: {trade.take_profit:.2f}\n"
+           f"Entry: {trade.entry!r}\n"
+           f"SL: {trade.stop_loss!r}\n"
+           f"TP: {trade.take_profit!r}\n"
+           f"Volume: {trade.lot_size!r}\n"
+           f"Strategy version: {trade.strategy_version}\n"
            f"Confidence: {trade.confidence:.0f}%\n\n"
            f"Rationale:\n{rationale_preview}\n\n"
            f"Trade ID: {trade.trade_id}\n\n"
@@ -400,14 +406,14 @@ async def process_yes_approval(trade_id: str, executor, journal: Journal | None 
     trade.mark_processed()
 
     try:
-        if risk_engine is None:
-            raise RiskConfigError("risk engine unavailable")
+        if risk_engine is None or journal is None or risk_engine.journal is not journal:
+            raise RiskConfigError("risk engine and journal unavailable or mismatched")
         spread = gateway_spread_points(gateway, trade.symbol)
         if spread > risk_engine.limits.default_max_spread_points:
             raise RiskConfigError(
                 f"spread {spread:g} exceeds limit "
                 f"{risk_engine.limits.default_max_spread_points:g}")
-    except (RiskConfigError, RuntimeError) as exc:
+    except (RiskConfigError, RuntimeError, TimeoutError) as exc:
         logger.warning("Approval blocked for trade %s: %s", trade_id, exc)
         if journal is not None:
             journal.log_event("telegram", "EXECUTION_FAILED", severity="ERROR",
@@ -418,22 +424,26 @@ async def process_yes_approval(trade_id: str, executor, journal: Journal | None 
     # 4. Forward to executor
     # Build an OrderRequest-like structure for the executor
     try:
-        from engine.executor import (
-            OrderRequest, RiskApproval, ExecutionResult,
-            MODE_LIVE, MODE_PAPER,
-        )
+        from engine.executor import RiskApproval, ExecutionResult, order_fingerprint
 
-        risk_approved = RiskApproval(approved=True, decision_id=f"telegram_approved:{trade_id}")
-
-        request = OrderRequest(
-            symbol=trade.symbol.upper(),
-            side=trade.direction.upper(),
-            volume=trade.lot_size,
-            sl=trade.stop_loss,
-            tp=trade.take_profit,
+        request = executor.prepare_order(
+            trade.symbol, trade.direction, trade.lot_size,
+            trade.stop_loss, trade.take_profit,
             comment=f"telegram:{trade_id}",
+            entry=trade.entry,
         )
-
+        fingerprint = order_fingerprint(request)
+        if fingerprint != trade.fingerprint or trade.risk_decision_id is None:
+            raise RiskConfigError("pending order changed; fresh approval required")
+        latest, _ = risk_engine.evaluate_approval(request, gateway)
+        if not latest.approved:
+            raise RiskConfigError("; ".join(latest.violations))
+        approval_ref = journal.issue_human_approval(trade.risk_decision_id, fingerprint)
+        risk_approved = RiskApproval(
+            approved=True, decision_id=str(trade.risk_decision_id),
+            symbol=trade.symbol, fingerprint=fingerprint, approval_ref=approval_ref,
+            correlation_id=f"telegram_approved:{trade_id}",
+        )
         result: ExecutionResult = executor.submit(request, risk_approved)
     except Exception as exc:  # pylint: disable=broad-except
         logger.error("Executor submission failed for trade %s: %s", trade_id, exc)

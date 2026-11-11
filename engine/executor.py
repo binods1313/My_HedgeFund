@@ -20,12 +20,17 @@ dangerous.
 from __future__ import annotations
 
 import json
+import hashlib
+import math
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import Any
 
 from engine.gateway import Gateway, OrderOutcome, OrderResult
+from engine.config import STRATEGY_VERSION
 from engine.journal import (
+    ApprovalTokenError,
+    HumanApprovalToken,
     STATE_EMERGENCY_STOP,
     STATE_PAUSED,
     TRADE_CLOSED,
@@ -96,12 +101,31 @@ class OrderRequest:
     comment: str = ""
     magic: int = 100100
     entry: float | None = None
+    strategy_version: str = STRATEGY_VERSION
 
     def __post_init__(self):
         if self.side not in ("BUY", "SELL"):
             raise ValueError(f"side must be BUY or SELL, got {self.side!r}")
         if self.volume <= 0:
             raise ValueError(f"volume must be > 0, got {self.volume}")
+
+
+def order_fingerprint(request: OrderRequest) -> str:
+    for name in ("volume", "entry", "sl"):
+        value = getattr(request, name)
+        if not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
+            raise ExecutionRejected(f"invalid order {name}")
+    if request.tp is not None and (
+        not isinstance(request.tp, (int, float)) or
+        not math.isfinite(request.tp) or request.tp < 0
+    ):
+        raise ExecutionRejected("invalid order target")
+    if not request.symbol or not request.strategy_version:
+        raise ExecutionRejected("missing symbol or strategy version")
+    values = (request.symbol.upper(), request.side.upper(), repr(request.volume),
+              repr(request.entry), repr(request.sl), repr(request.tp or 0.0),
+              request.strategy_version)
+    return hashlib.sha256("|".join(values).encode("utf-8")).hexdigest()
 
 
 @dataclass
@@ -117,13 +141,7 @@ class ExecutionResult:
 
 @dataclass(frozen=True)
 class RiskApproval:
-    """Proof that the risk gate approved a specific order.
-
-    submit() takes this rather than a bool. A bare True lets any caller assert
-    approval without ever consulting the gate, which is precisely the shortcut
-    the safety design is meant to prevent. The identifier of the decision it
-    came from is carried so the journal entry and the order can be correlated.
-    """
+    """Order-bound, journal-verified risk and one-use human approval."""
 
     approved: bool
     decision_id: str = ""
@@ -131,12 +149,16 @@ class RiskApproval:
     risk_amount: float | None = None
     risk_pct: float | None = None
     reasons: tuple[str, ...] = ()
+    fingerprint: str = ""
+    approval_ref: HumanApprovalToken | None = None
+    correlation_id: str = ""
 
     def __bool__(self) -> bool:
         return self.approved
 
     @classmethod
     def from_decision(cls, decision, symbol: str = "") -> "RiskApproval":
+        """Represent a risk verdict; this alone does not authorize submission."""
         return cls(
             approved=bool(decision.approved),
             decision_id=f"{decision.approved}:{symbol}",
@@ -231,32 +253,28 @@ class Executor(ABC):
                 f"loss. Every order requires a broker-side SL."
             )
 
-    @staticmethod
-    def _check_risk(risk_approved) -> None:
-        """Refuse an order without a real approval from the gate.
-
-        Accepts only a RiskApproval that the gate produced. A plain True is
-        refused, because that lets a caller bypass the gate entirely -- the
-        failure mode this check exists to close.
-        """
-        if isinstance(risk_approved, RiskApproval):
-            if not risk_approved.approved:
-                reasons = "; ".join(risk_approved.reasons) or "no reason recorded"
-                raise ExecutionRejected(
-                    f"Refusing to submit: risk gate did not approve this "
-                    f"order. Reasons: {reasons}"
-                )
-            return
+    def _check_risk(self, request: OrderRequest, risk_approved) -> None:
         if isinstance(risk_approved, bool):
-            raise ExecutionRejected(
-                "Refusing to submit: a bare True is not risk approval. Use "
-                "RiskApproval.from_decision(decision) so the gate's verdict is "
-                "what authorises the order."
-            )
-        raise ExecutionRejected(
-            f"Refusing to submit: risk approval must be a RiskApproval, got "
-            f"{type(risk_approved).__name__}"
-        )
+            raise ExecutionRejected("a bare True is not risk approval")
+        if (isinstance(risk_approved, RiskApproval) and not risk_approved.approved
+                and not risk_approved.approval_ref):
+            reasons = "; ".join(risk_approved.reasons) or "no reason recorded"
+            raise ExecutionRejected(f"risk gate did not approve this order: {reasons}")
+        if not isinstance(risk_approved, RiskApproval) or self.journal is None:
+            raise ExecutionRejected("journal-backed risk and human approval required")
+        try:
+            decision_id = int(risk_approved.decision_id)
+        except (TypeError, ValueError):
+            decision_id = -1
+        try:
+            self.journal.consume_human_approval(
+                risk_approved.approval_ref, decision_id, risk_approved.fingerprint)
+        except ApprovalTokenError as exc:
+            raise ExecutionRejected(str(exc)) from exc
+        if not risk_approved.approved:
+            raise ExecutionRejected("risk decision was not approved")
+        if order_fingerprint(request) != risk_approved.fingerprint:
+            raise ExecutionRejected("order fingerprint changed; fresh approval required")
 
     @staticmethod
     def _check_state(state: str | None) -> None:
@@ -351,8 +369,8 @@ class PaperExecutor(Executor):
 
     def submit(self, request: OrderRequest,
                risk_approved: RiskApproval) -> ExecutionResult:
+        self._check_risk(request, risk_approved)
         self._check_sl(request)
-        self._check_risk(risk_approved)
         self._check_state(self.state)
         # Last structural check before anything is simulated or sent. Placed after
         # the state and risk gates so a blocked order reports the most specific
@@ -361,6 +379,8 @@ class PaperExecutor(Executor):
 
         bid, ask = self._quote(request.symbol)
         price = ask if request.side == "BUY" else bid
+        if price != request.entry:
+            raise ExecutionRejected("order entry changed; fresh approval required")
 
         self._next_ticket += 1
         ticket = self._next_ticket
@@ -394,7 +414,7 @@ class PaperExecutor(Executor):
                      request.sl, request.tp, TRADE_OPEN, request.magic, "PAPER",
                      position["ts"], position["ts"]),
                 )
-                decision_id = getattr(risk_approved, "decision_id", "") or ""
+                decision_id = risk_approved.correlation_id or risk_approved.decision_id
                 self.journal.log_event("trade", "paper order filled",
                                        source="executor",
                                        context={"ticket": ticket,
@@ -595,8 +615,8 @@ class LiveExecutor(Executor):
 
     def submit(self, request: OrderRequest,
                risk_approved: RiskApproval) -> ExecutionResult:
+        self._check_risk(request, risk_approved)
         self._check_sl(request)
-        self._check_risk(risk_approved)
         self._check_state(self.state)
         # Live re-validation immediately before dispatch. Everything above may
         # have passed on a quote that is now stale; this reads the current price
@@ -610,6 +630,8 @@ class LiveExecutor(Executor):
         if tick is None:
             raise ExecutionRejected(f"no quote for {request.symbol}")
         price = tick.ask if request.side == "BUY" else tick.bid
+        if price != request.entry:
+            raise ExecutionRejected("order entry changed; fresh approval required")
 
         payload = {
             "symbol": request.symbol,
@@ -657,7 +679,8 @@ class LiveExecutor(Executor):
                         "trade", "live order filled", source="executor",
                         context={"ticket": result.ticket, "symbol": request.symbol,
                                  "price": price,
-                                 "decision_id": risk_approved.decision_id},
+                                 "decision_id": (risk_approved.correlation_id or
+                                                 risk_approved.decision_id)},
                     )
             return ExecutionResult(ok=True, status=TRADE_OPEN,
                                    ticket=result.ticket, price=price,

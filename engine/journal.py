@@ -23,7 +23,10 @@ from pathlib import Path
 from typing import Any, Iterable
 
 # Bump when adding a migration. Never edit a shipped migration in place.
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
+_APPROVAL_PROCESS_NONCE = object()
+_APPROVAL_REFERENCES: dict[tuple[str, int, str], "HumanApprovalToken"] = {}
+_APPROVAL_ATTEMPTS_LOCK = threading.Lock()
 
 # -- state machine values, mirrored from engine.state -------------------------
 STATE_OFF = "OFF"
@@ -328,8 +331,40 @@ MIGRATION_4 = [
     """,
 ]
 
+MIGRATION_5 = [
+    "ALTER TABLE risk_decisions ADD COLUMN order_fingerprint TEXT",
+    "ALTER TABLE signals ADD COLUMN strategy_version TEXT",
+    """
+    CREATE TABLE human_approvals (
+        risk_decision_id INTEGER NOT NULL REFERENCES risk_decisions(id),
+        order_fingerprint TEXT NOT NULL,
+        approved_at TEXT NOT NULL,
+        consumed_at TEXT,
+        PRIMARY KEY (risk_decision_id, order_fingerprint)
+    )
+    """,
+    """
+    CREATE TRIGGER protect_pending_signal_identity
+    BEFORE UPDATE ON signals
+    WHEN OLD.status = 'PENDING' AND (
+        OLD.symbol IS NOT NEW.symbol OR OLD.direction IS NOT NEW.direction OR
+        OLD.entry_price IS NOT NEW.entry_price OR OLD.stop_loss IS NOT NEW.stop_loss OR
+        OLD.take_profit IS NOT NEW.take_profit OR OLD.volume IS NOT NEW.volume OR
+        OLD.strategy IS NOT NEW.strategy OR OLD.decision_id IS NOT NEW.decision_id OR
+        OLD.strategy_version IS NOT NEW.strategy_version
+    )
+    BEGIN SELECT RAISE(ABORT, 'pending signal identity is immutable'); END
+    """,
+    """
+    CREATE TRIGGER protect_pending_signal_deletion
+    BEFORE DELETE ON signals WHEN OLD.status = 'PENDING'
+    BEGIN SELECT RAISE(ABORT, 'pending signal identity is immutable'); END
+    """,
+]
+
 MIGRATIONS: dict[int, list[str]] = {
     1: MIGRATION_1, 2: MIGRATION_2, 3: MIGRATION_3, 4: MIGRATION_4,
+    5: MIGRATION_5,
 }
 
 
@@ -399,6 +434,17 @@ class SchemaTooOld(RuntimeError):
 
 class SchemaTooNew(RuntimeError):
     """The database was written by a newer engine than this one."""
+
+
+class ApprovalTokenError(RuntimeError):
+    """Human approval is absent, invalid, or already consumed."""
+
+
+@dataclass(frozen=True, eq=False)
+class HumanApprovalToken:
+    process_nonce: object
+    decision_id: int
+    fingerprint: str
 
 
 class Journal:
@@ -748,14 +794,67 @@ class Journal:
     # -- risk decisions --------------------------------------------------
 
     def record_risk_decision(self, symbol: str, approved: bool,
-                             reasons: list[str], trade_id: int | None = None) -> int:
+                             reasons: list[str], trade_id: int | None = None,
+                             order_fingerprint: str | None = None) -> int:
         cur = self.execute(
-            "INSERT INTO risk_decisions (trade_id, symbol, approved, reasons_json, ts) "
-            "VALUES (?, ?, ?, ?, ?)",
+            "INSERT INTO risk_decisions (trade_id, symbol, approved, reasons_json, ts, "
+            "order_fingerprint) VALUES (?, ?, ?, ?, ?, ?)",
             (trade_id, symbol, 1 if approved else 0,
-             json.dumps(reasons), utc_now_iso()),
+             json.dumps(reasons), utc_now_iso(), order_fingerprint),
         )
         return int(cur.lastrowid)
+
+    def issue_human_approval(self, decision_id: int, fingerprint: str) -> HumanApprovalToken:
+        approval = HumanApprovalToken(_APPROVAL_PROCESS_NONCE, decision_id, fingerprint)
+        key = (str(self.path.resolve()), decision_id, fingerprint)
+        with _APPROVAL_ATTEMPTS_LOCK:
+            with self.transaction():
+                row = self.query_one(
+                    "SELECT approved, order_fingerprint FROM risk_decisions WHERE id = ?",
+                    (decision_id,),
+                )
+                if row is None or row["approved"] != 1 or row["order_fingerprint"] != fingerprint:
+                    raise ApprovalTokenError("risk decision is missing, rejected, or mismatched")
+                self.execute(
+                    "INSERT INTO human_approvals "
+                    "(risk_decision_id, order_fingerprint, approved_at) VALUES (?, ?, ?) "
+                    "ON CONFLICT(risk_decision_id, order_fingerprint) DO UPDATE SET "
+                    "approved_at=excluded.approved_at, consumed_at=NULL",
+                    (decision_id, fingerprint, utc_now_iso()),
+                )
+            _APPROVAL_REFERENCES[key] = approval
+        return approval
+
+    def consume_human_approval(self, approval: HumanApprovalToken,
+                               decision_id: int, fingerprint: str) -> None:
+        if (not isinstance(approval, HumanApprovalToken) or
+                approval.process_nonce is not _APPROVAL_PROCESS_NONCE):
+            raise ApprovalTokenError("human approval is not from this engine process")
+        key = (str(self.path.resolve()), approval.decision_id, approval.fingerprint)
+        with _APPROVAL_ATTEMPTS_LOCK:
+            if _APPROVAL_REFERENCES.get(key) is not approval:
+                raise ApprovalTokenError("human approval missing or already consumed")
+            del _APPROVAL_REFERENCES[key]
+            with self.transaction():
+                changed = self.execute(
+                    "UPDATE human_approvals SET consumed_at = ? "
+                    "WHERE risk_decision_id = ? AND order_fingerprint = ? "
+                    "AND consumed_at IS NULL",
+                    (utc_now_iso(), approval.decision_id, approval.fingerprint),
+                )
+                if changed.rowcount != 1:
+                    raise ApprovalTokenError("human approval missing or already consumed")
+                row = self.query_one(
+                    "SELECT h.risk_decision_id, h.order_fingerprint, r.approved, "
+                    "r.order_fingerprint AS risk_fingerprint FROM human_approvals h "
+                    "JOIN risk_decisions r ON r.id = h.risk_decision_id "
+                    "WHERE h.risk_decision_id = ? AND h.order_fingerprint = ?",
+                    (approval.decision_id, approval.fingerprint),
+                )
+        if (row is None or row["risk_decision_id"] != decision_id or
+                row["order_fingerprint"] != fingerprint or row["approved"] != 1 or
+                row["risk_fingerprint"] != fingerprint):
+            raise ApprovalTokenError("approval does not match the approved risk decision")
 
     # -- signals -----------------------------------------------------------
 
@@ -788,6 +887,8 @@ class Journal:
         is required. Duplicate insertions raise a sqlite ``IntegrityError``
         so the caller knows the signal was already recorded for that bar.
         """
+        from engine.config import STRATEGY_VERSION
+
         now = utc_now_iso()
         if status == "PENDING" and not is_test:
             self.execute(
@@ -800,15 +901,15 @@ class Journal:
             "  symbol, direction, score, bar_ts, ts, decision_id, status, "
             "  strategy, timeframe, entry_price, stop_loss, take_profit, "
             "  volume, expires_at, decided_by, decided_at, blocks_json, "
-            "  reject_reason, superseded_by_decision_id, is_test, test_tag) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "  reject_reason, superseded_by_decision_id, is_test, test_tag, strategy_version) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (symbol, direction, float(score), bar_ts, now, decision_id, status,
              strategy, timeframe, entry_price, stop_loss, take_profit,
              volume, expires_at, decided_by, decided_at,
              blocks_json or "{}",
              reject_reason, superseded_by_decision_id,
              1 if is_test else 0,
-             test_tag),
+             test_tag, STRATEGY_VERSION),
         )
 
     # -- trade lifecycle events (§3 gate: one decision ID, real timestamps) --
