@@ -248,3 +248,42 @@ def test_legacy_dispatch_uses_persisted_fingerprint_and_state(tmp_path):
         assert len(calls) == 1
     finally:
         journal.close()
+
+
+@pytest.mark.parametrize("account_mode,login,state,allowed", [
+    (0, 123, "IDLE", True),
+    (0, 124, "IDLE", False),
+    (1, 123, "IDLE", False),
+    (2, 123, "IDLE", False),
+    (0, 123, "EMERGENCY_STOP", False),
+    (0, 123, "PAUSED", False),
+])
+def test_legacy_close_checks_demo_boundary_before_order(
+        tmp_path, monkeypatch, account_mode, login, state, allowed):
+    import execution
+    from engine.journal import Journal
+
+    path = tmp_path / "close.db"
+    journal = Journal(path)
+    journal.set_account_fingerprint(login=123, server="Demo-Server", currency="USD")
+    journal.set_state(state)
+    journal.close()
+    calls = []
+    account = SimpleNamespace(
+        login=login, server="Demo-Server", currency="USD", trade_mode=account_mode)
+    mt5 = SimpleNamespace(
+        account_info=lambda: account,
+        positions_get=lambda **kwargs: [SimpleNamespace(
+            symbol="EURUSD", volume=0.01, type=0)],
+        symbol_info_tick=lambda symbol: SimpleNamespace(bid=1.1, ask=1.1001),
+        symbol_info=lambda symbol: SimpleNamespace(filling_mode=0),
+        order_send=lambda request: calls.append(request) or SimpleNamespace(
+            retcode=10009, comment="done"),
+        ORDER_TYPE_BUY=0, ORDER_TYPE_SELL=1, ORDER_FILLING_IOC=1,
+        ORDER_FILLING_FOK=2, TRADE_ACTION_DEAL=1, ORDER_TIME_GTC=0,
+        TRADE_RETCODE_DONE=10009,
+    )
+    monkeypatch.setattr(execution, "mt5", mt5)
+    result = execution.close_position(777, journal_path=path)
+    assert result["success"] is allowed
+    assert len(calls) == int(allowed)
