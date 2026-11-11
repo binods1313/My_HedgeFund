@@ -27,7 +27,7 @@ import requests
 
 from engine.journal import Journal, utc_now_iso
 from engine.config import STRATEGY_VERSION
-from engine.risk import RiskConfigError, gateway_spread_points
+from engine.risk import RiskConfigError, approval_spread_points
 from engine.journal import (
     TELEGRAM_SIGNAL_FOUND,
     TELEGRAM_SIGNAL_REJECTED,
@@ -408,7 +408,7 @@ async def process_yes_approval(trade_id: str, executor, journal: Journal | None 
     try:
         if risk_engine is None or journal is None or risk_engine.journal is not journal:
             raise RiskConfigError("risk engine and journal unavailable or mismatched")
-        spread = gateway_spread_points(gateway, trade.symbol)
+        spread = approval_spread_points(gateway, trade.symbol, executor, risk_engine.limits)
         if spread > risk_engine.limits.default_max_spread_points:
             raise RiskConfigError(
                 f"spread {spread:g} exceeds limit "
@@ -435,7 +435,10 @@ async def process_yes_approval(trade_id: str, executor, journal: Journal | None 
         fingerprint = order_fingerprint(request)
         if fingerprint != trade.fingerprint or trade.risk_decision_id is None:
             raise RiskConfigError("pending order changed; fresh approval required")
-        latest, _ = risk_engine.evaluate_approval(request, gateway)
+        if gateway is None:
+            latest, _ = risk_engine.evaluate_approval(request, gateway, executor=executor)
+        else:
+            latest, _ = risk_engine.evaluate_approval(request, gateway)
         if not latest.approved:
             raise RiskConfigError("; ".join(latest.violations))
         approval_ref = journal.issue_human_approval(trade.risk_decision_id, fingerprint)

@@ -114,6 +114,17 @@ class SymbolVolumeConfig(StrictModel):
     volume_cap: float = Field(gt=0)
 
 
+class PaperSymbolSpec(StrictModel):
+    trade_tick_value: float = Field(gt=0, allow_inf_nan=False)
+    trade_tick_size: float = Field(gt=0, allow_inf_nan=False)
+
+
+class PaperSettings(StrictModel):
+    offline: bool = False
+    starting_balance: float = Field(default=10000.0, gt=0, allow_inf_nan=False)
+    symbol_specs: dict[str, PaperSymbolSpec] = Field(default_factory=dict)
+
+
 @dataclass
 class EngineConfig:
     """Validated engine configuration with secrets left out."""
@@ -122,6 +133,7 @@ class EngineConfig:
     live_confirmation_required: bool
     engine: EngineSettings
     risk: RiskLimits
+    paper: PaperSettings = field(default_factory=PaperSettings)
     symbol_mapping: dict[str, str] = field(default_factory=dict)
     root: Path = field(default_factory=Path.cwd)
     config_path: Path | None = None
@@ -229,6 +241,16 @@ def load_engine_config(root: Path | str | None = None,
         raise ValueError("scanner.max_scan_seconds must be positive")
 
     execution_mode = _parse_execution_mode(raw.get("execution_mode"))
+    paper = PaperSettings.model_validate(raw.get("paper") or {})
+    if paper.offline:
+        if mode != MODE_PAPER:
+            raise ValueError("offline paper mode requires PAPER")
+        specs = {name.upper() for name in paper.symbol_specs}
+        if len(specs) != len(paper.symbol_specs):
+            raise ValueError("duplicate offline PAPER symbol specifications")
+        required = set(_flatten_whitelist(symbols_section.get("whitelist")))
+        if not specs or required - specs:
+            raise ValueError("offline PAPER requires a specification for every scan symbol")
 
     kronos = None
     kronos_raw = raw.get("kronos")
@@ -247,6 +269,7 @@ def load_engine_config(root: Path | str | None = None,
         live_confirmation_required=bool(raw.get("live_confirmation_required", True)),
         engine=EngineSettings.model_validate(engine_section),
         risk=RiskLimits.model_validate(risk_section),
+        paper=paper,
          symbol_mapping={str(k).upper(): str(v) for k, v in mapping_raw.items()},
         root=root_path,
         config_path=cfg_path,

@@ -100,7 +100,7 @@ class Engine:
     config: object
     journal: Journal
     state: StateMachine
-    gateway: Gateway
+    gateway: Gateway | None
     executor: object
     commands: CommandProcessor
     risk: RiskEngine
@@ -180,6 +180,8 @@ class Engine:
         Falls back to None when the account is not yet verified, so the
         risk pre-check correctly fails closed until the fingerprint matches.
         """
+        if self.gateway is None and getattr(self.executor, "paper_account", None) is not None:
+            return self.executor.paper_account.risk_state(self.risk)
         if not self._account_verified:
             return None
         return self.risk.account_state_from_positions(
@@ -340,6 +342,8 @@ class Engine:
         equity into account A's journal is the mix the whole guard exists to
         prevent, and it would look exactly like legitimate data afterwards.
         """
+        if self.gateway is None:
+            return
         if self.guard is not None and not self.guard.may_write_telemetry():
             return
         if not self.gateway.connected:
@@ -646,6 +650,8 @@ class Engine:
         heartbeat that stops is indistinguishable from a crash, and an operator
         cannot tell a mismatch from a dead process.
         """
+        if self.gateway is None:
+            return getattr(self.executor, "paper_account", None) is not None
         if self.guard is None:
             return False
         try:
@@ -667,6 +673,8 @@ class Engine:
         down is now up -- so all three get the same treatment: verify, and if
         it does not match, block everything that writes.
         """
+        if self.gateway is None:
+            return self._verify_account("offline_paper")
         connected = bool(self.gateway.connected)
         if connected and not self._was_connected:
             self._was_connected = True
@@ -684,6 +692,8 @@ class Engine:
         unguarded call wipes the positions table. Gating it is therefore the
         whole point of the guard, not defence in depth.
         """
+        if self.gateway is None:
+            return {"adopted": [], "vanished": [], "error": "offline PAPER has no broker"}
         if self.guard is not None and not self.guard.may_reconcile():
             self.journal.log_event(
                 "reconcile", "blocked: account fingerprint does not match",
@@ -802,11 +812,12 @@ class Engine:
 
     def shutdown(self) -> None:
         print("[engine] shutting down")
-        try:
-            self.gateway.shutdown_terminal()
-        except Exception:   # noqa: BLE001
-            pass
-        self.gateway.stop()
+        if self.gateway is not None:
+            try:
+                self.gateway.shutdown_terminal()
+            except Exception:   # noqa: BLE001
+                pass
+            self.gateway.stop()
         self._stop_telegram_polling()
         cleanup_pending_trades()
         self.journal.log_event("engine", "engine stopped",
@@ -871,6 +882,36 @@ def _journal_execution_mode(journal: Journal, mode: str) -> None:
     )
 
 
+def _build_offline_paper_engine(config, journal, state_machine) -> Engine:
+    specs = {name.upper(): spec.model_dump()
+             for name, spec in config.paper.symbol_specs.items()}
+    executor = build_executor(
+        "PAPER", journal=journal, gateway=None, state=state_machine.state,
+        paper_specs=specs, starting_balance=config.paper.starting_balance)
+    risk = RiskEngine(journal)
+    risk.set_magic(config.engine.magic_number)
+    risk.limits = risk.limits.from_config(config.risk.model_dump())
+    executor.paper_account.risk_state(risk)
+
+    def sync_state(from_state: str, to_state: str, trigger: str, reason: str) -> None:
+        executor.state = to_state
+
+    state_machine.on_transition = sync_state
+    commands = CommandProcessor(journal, state_machine, executor)
+    telegram_initialized = asyncio.run(init_telegram(journal))
+    journal.log_event(
+        "paper", "offline PAPER enabled; no market feed or scanner",
+        source="engine", severity="WARNING",
+        context={"starting_balance": config.paper.starting_balance})
+    engine = Engine(
+        config=config, journal=journal, state=state_machine, gateway=None,
+        executor=executor, commands=commands, risk=risk, guard=None,
+        _account_verified=True, _telegram_initialized=telegram_initialized)
+    from engine.signal_approval import ApprovalContext
+    engine.commands.approval_ctx = lambda: ApprovalContext.from_engine(engine)
+    return engine
+
+
 def build_engine(*, config_path: Path | str | None = None,
                  root: Path | str | None = None,
                  mt5_module=None,
@@ -885,6 +926,13 @@ def build_engine(*, config_path: Path | str | None = None,
 
     state_machine = StateMachine(journal)
     state_machine.set_mode(config.mode)
+
+    if config.paper.offline:
+        try:
+            return _build_offline_paper_engine(config, journal, state_machine)
+        except Exception:
+            journal.close()
+            raise
 
     credentials = read_mt5_credentials()
     gateway = Gateway(

@@ -61,6 +61,17 @@ def gateway_spread_points(gateway: Any, symbol: str) -> float:
     return spread_points_from_quote(tick, getattr(info, "point", None))
 
 
+def approval_spread_points(gateway: Any, symbol: str, executor: Any,
+                           limits: "RiskLimits") -> float:
+    if gateway is not None:
+        return gateway_spread_points(gateway, symbol)
+    from engine.executor import PaperExecutor
+    if (not isinstance(executor, PaperExecutor) or executor.gateway is not None
+            or executor.paper_account is None):
+        raise RiskConfigError("spread gateway unavailable")
+    return float(limits.default_max_spread_points)
+
+
 def stop_geometry_ok(side: str, entry: Any, stop: Any) -> bool:
     try:
         entry, stop = float(entry), float(stop)
@@ -470,22 +481,31 @@ class RiskEngine:
 
     # -- public API ------------------------------------------------------
 
-    def evaluate_approval(self, request, gateway, *, equity_tracker=None):
+    def evaluate_approval(self, request, gateway, *, equity_tracker=None, executor=None):
         """Evaluate an exact order from current broker data and persist its identity."""
         from engine.approval_risk import broker_account_state
         from engine.executor import order_fingerprint
 
-        if self.journal is None or gateway is None:
-            raise RiskConfigError("approval requires a journal and broker gateway")
+        if self.journal is None:
+            raise RiskConfigError("approval requires a journal")
         fingerprint = order_fingerprint(request)
-        info = gateway.symbol_info(request.symbol)
-        tick = gateway.symbol_info_tick(request.symbol)
-        spread = spread_points_from_quote(tick, getattr(info, "point", None))
-        quote = tick.ask if request.side == "BUY" else tick.bid
-        if float(quote) != request.entry:
-            raise RiskConfigError("order entry changed; fresh approval required")
-        account = broker_account_state(
-            gateway, self.journal, self, request.symbol, equity_tracker=equity_tracker)
+        if gateway is None:
+            from engine.executor import PaperExecutor
+            if (not isinstance(executor, PaperExecutor) or executor.gateway is not None
+                    or executor.journal is not self.journal
+                    or executor.paper_account is None):
+                raise RiskConfigError("approval requires a broker or offline PAPER account")
+            spread = approval_spread_points(gateway, request.symbol, executor, self.limits)
+            account = executor.paper_account.risk_state(self)
+        else:
+            info = gateway.symbol_info(request.symbol)
+            tick = gateway.symbol_info_tick(request.symbol)
+            spread = spread_points_from_quote(tick, getattr(info, "point", None))
+            quote = tick.ask if request.side == "BUY" else tick.bid
+            if float(quote) != request.entry:
+                raise RiskConfigError("order entry changed; fresh approval required")
+            account = broker_account_state(
+                gateway, self.journal, self, request.symbol, equity_tracker=equity_tracker)
         intent = self.build_order_intent(
             symbol=request.symbol, side=request.side, volume=request.volume,
             entry_price=request.entry, stop_loss=request.sl, spread_points=spread,

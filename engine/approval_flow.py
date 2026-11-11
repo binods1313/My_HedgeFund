@@ -37,7 +37,7 @@ from engine.notifications import (
 )
 from engine.risk import (
     AccountState, OrderIntent, RiskConfigError, RiskDecision, RiskEngine,
-    RiskLimits, gateway_spread_points,
+    RiskLimits, approval_spread_points,
 )
 from engine.sizing import LotSizer
 from engine.state import StateMachine
@@ -135,13 +135,17 @@ class ApprovalFlow:
 
         # -- Gate 3: risk gate ------------------------------------------------
         try:
-            gateway_spread_points(self.gateway, symbol)
+            approval_spread_points(self.gateway, symbol, self.executor, self.risk_engine.limits)
             request = OrderRequest(
                 symbol=symbol.upper(), side=side.upper(), volume=float(lot_size),
                 entry=float(entry), sl=float(stop_loss), tp=float(take_profit),
             )
-            risk_result, risk_decision_id = self.risk_engine.evaluate_approval(
-                request, self.gateway)
+            if self.gateway is None:
+                risk_result, risk_decision_id = self.risk_engine.evaluate_approval(
+                    request, self.gateway, executor=self.executor)
+            else:
+                risk_result, risk_decision_id = self.risk_engine.evaluate_approval(
+                    request, self.gateway)
         except (RiskConfigError, ExecutionRejected, RuntimeError, TimeoutError, ValueError) as exc:
             logger.warning("Risk gate blocked signal: %s", exc)
             return "blocked"

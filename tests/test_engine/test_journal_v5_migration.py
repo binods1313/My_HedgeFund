@@ -2,7 +2,7 @@ import sqlite3
 
 import pytest
 
-from engine.journal import Journal, MIGRATIONS, utc_now_iso
+from engine.journal import Journal, MIGRATIONS, SCHEMA_VERSION, utc_now_iso
 
 
 def _create_v4(path):
@@ -26,12 +26,12 @@ def test_v5_upgrade_preserves_old_decisions_without_authorizing_them(tmp_path):
     path = tmp_path / "v4.db"
     _create_v4(path)
     journal = Journal(path)
-    assert journal.current_version() == 5
+    assert journal.current_version() == SCHEMA_VERSION
     assert journal.query_one("SELECT order_fingerprint FROM risk_decisions")[
         "order_fingerprint"] is None
     with pytest.raises(ApprovalTokenError):
         journal.issue_human_approval(1, "fingerprint")
-    assert journal.migrate() == 5
+    assert journal.migrate() == SCHEMA_VERSION
 
 
 def test_v5_failed_migration_rolls_back(tmp_path, monkeypatch):

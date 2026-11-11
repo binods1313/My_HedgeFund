@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any, Iterable
 
 # Bump when adding a migration. Never edit a shipped migration in place.
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 _APPROVAL_PROCESS_NONCE = object()
 _APPROVAL_REFERENCES: dict[tuple[str, int, str], "HumanApprovalToken"] = {}
 _APPROVAL_ATTEMPTS_LOCK = threading.Lock()
@@ -362,9 +362,29 @@ MIGRATION_5 = [
     """,
 ]
 
+MIGRATION_6 = [
+    "ALTER TABLE equity_snapshots ADD COLUMN paper_only INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE trades ADD COLUMN paper_realized_pnl REAL",
+    "ALTER TABLE trades ADD COLUMN paper_tick_value REAL",
+    "ALTER TABLE trades ADD COLUMN paper_tick_size REAL",
+    """
+    CREATE TABLE paper_account (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        starting_balance REAL NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE paper_equity_baselines (
+        trading_day TEXT PRIMARY KEY,
+        start_of_day_equity REAL NOT NULL,
+        peak_equity REAL NOT NULL
+    )
+    """,
+]
+
 MIGRATIONS: dict[int, list[str]] = {
     1: MIGRATION_1, 2: MIGRATION_2, 3: MIGRATION_3, 4: MIGRATION_4,
-    5: MIGRATION_5,
+    5: MIGRATION_5, 6: MIGRATION_6,
 }
 
 
@@ -783,12 +803,13 @@ class Journal:
     # -- equity ----------------------------------------------------------
 
     def snapshot_equity(self, equity: float, *, balance: float | None = None,
-                        margin: float | None = None, open_risk: float | None = None) -> None:
+                        margin: float | None = None, open_risk: float | None = None,
+                        paper_only: bool = False) -> None:
         self.execute(
             "INSERT INTO equity_snapshots (equity, balance, margin, open_risk, "
-            "open_positions, ts) VALUES (?, ?, ?, ?, ?, ?)",
+            "open_positions, ts, paper_only) VALUES (?, ?, ?, ?, ?, ?, ?)",
             (float(equity), balance, margin, open_risk,
-             self.open_position_count(), utc_now_iso()),
+             self.open_position_count(), utc_now_iso(), int(paper_only)),
         )
 
     # -- risk decisions --------------------------------------------------

@@ -367,11 +367,23 @@ class PaperExecutor(Executor):
     gateway: Gateway | None = None
     state: str | None = None
     tick_provider: Any = None
+    paper_specs: dict[str, dict] | None = None
+    starting_balance: float = 10000.0
+    paper_account: Any = field(default=None, init=False)
     _next_ticket: int = 9_000_000
     _positions: dict[int, dict] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         self.seed_ticket_sequence()
+        if self.paper_specs is not None:
+            from engine.paper_account import PaperAccount
+            if self.gateway is not None:
+                raise ExecutionRejected("offline PAPER account cannot use a gateway")
+            self.paper_account = PaperAccount(
+                self.journal, self.paper_specs, self.starting_balance)
+            self.journal.log_event(
+                "paper", "offline PAPER account configured", source="executor",
+                context={"starting_balance": self.starting_balance})
 
     def seed_ticket_sequence(self) -> None:
         """Start after MAX(ticket) in trades and positions.
@@ -413,8 +425,15 @@ class PaperExecutor(Executor):
         # reason, but before any fill or send.
         self._check_invalidation(request.symbol)
 
-        bid, ask = self._quote(request.symbol)
-        price = ask if request.side == "BUY" else bid
+        paper_spec = None
+        if self.gateway is None and self.paper_account is not None:
+            paper_spec = self.paper_account.specs.get(request.symbol)
+            if paper_spec is None:
+                raise ExecutionRejected(f"{request.symbol}: PAPER tick specification unavailable")
+            price = request.entry
+        else:
+            bid, ask = self._quote(request.symbol)
+            price = ask if request.side == "BUY" else bid
         if price != request.entry:
             raise ExecutionRejected("order entry changed; fresh approval required")
 
@@ -444,12 +463,17 @@ class PaperExecutor(Executor):
                 )
                 self.journal.execute(
                     "INSERT INTO trades (ticket, symbol, side, volume, entry_price, "
-                    "sl, tp, status, magic, broker, ts, updated_at) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "sl, tp, status, magic, broker, ts, updated_at, "
+                    "paper_tick_value, paper_tick_size) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (ticket, request.symbol, request.side, request.volume, price,
                      request.sl, request.tp, TRADE_OPEN, request.magic, "PAPER",
-                     position["ts"], position["ts"]),
+                     position["ts"], position["ts"],
+                     paper_spec["trade_tick_value"] if paper_spec else None,
+                     paper_spec["trade_tick_size"] if paper_spec else None),
                 )
+                if self.paper_account is not None:
+                    self.paper_account.observe()
                 decision_id = risk_approved.correlation_id or risk_approved.decision_id
                 self.journal.log_event("trade", "paper order filled",
                                        source="executor",
@@ -482,6 +506,44 @@ class PaperExecutor(Executor):
 
     def close(self, ticket: int, *, reason: str = "",
               decision_id: str = "") -> ExecutionResult:
+        if self.paper_account is not None:
+            with self.journal.transaction():
+                self.paper_account._values()
+                row = self.journal.query_one(
+                    "SELECT p.* FROM positions p JOIN trades t ON t.ticket=p.ticket "
+                    "WHERE p.ticket=? AND t.broker='PAPER' AND t.status=?",
+                    (int(ticket), TRADE_OPEN))
+                if row is None:
+                    return ExecutionResult(ok=False, status="NOT_FOUND",
+                                           ticket=int(ticket), mode=MODE_PAPER,
+                                           message="no such open position")
+                position = dict(row)
+                price = position["price_current"]
+                profit = self.paper_account.profit(position, price)
+                chain_id = decision_id or _decision_id_for_ticket(self.journal, int(ticket))
+                updated = self.journal.execute(
+                    "UPDATE trades SET status=?, exit_price=?, updated_at=?, "
+                    "paper_realized_pnl=? WHERE ticket=? AND broker='PAPER' AND status=?",
+                    (TRADE_CLOSED, price, utc_now_iso(), profit, int(ticket), TRADE_OPEN))
+                if updated.rowcount != 1:
+                    raise ExecutionRejected("offline PAPER trade changed during close")
+                self.journal.delete_position(int(ticket))
+                self.paper_account.observe()
+                context = {"ticket": int(ticket), "profit": profit, "price": price,
+                           "reason": reason or "", "decision_id": chain_id}
+                self.journal.log_event("trade", "paper position closed",
+                                       source="executor", context=context)
+                if chain_id:
+                    self.journal.log_lifecycle(
+                        Journal.LIFECYCLE_ORDER_CLOSED,
+                        f"paper position closed ticket={int(ticket)} "
+                        f"reason={reason or 'CLOSE'}",
+                        decision_id=chain_id, source="executor", context=context)
+            self._positions.pop(int(ticket), None)
+            return ExecutionResult(ok=True, status=TRADE_CLOSED,
+                                   ticket=int(ticket), price=price,
+                                   mode=MODE_PAPER, message="simulated close")
+
         position = self._positions.get(int(ticket))
         if position is None and self.journal:
             rows = self.journal.query(
@@ -495,30 +557,31 @@ class PaperExecutor(Executor):
         bid, ask = self._quote(position["symbol"])
         price = bid if position["side"] == "BUY" else ask
         profit = (price - position["price_open"]) * position["volume"] \
-            if position["side"] == "BUY" \
-            else (position["price_open"] - price) * position["volume"]
+            * (1 if position["side"] == "BUY" else -1)
 
-        self._positions.pop(int(ticket), None)
         if self.journal:
             chain_id = decision_id or _decision_id_for_ticket(
                 self.journal, int(ticket))
-            self.journal.delete_position(int(ticket))
-            self.journal.execute(
-                "UPDATE trades SET status = ?, exit_price = ?, updated_at = ? "
-                "WHERE ticket = ?",
-                (TRADE_CLOSED, price, utc_now_iso(), int(ticket)))
-            context = {"ticket": int(ticket), "profit": profit,
-                       "price": price, "reason": reason or "",
-                       "decision_id": chain_id}
-            self.journal.log_event("trade", "paper position closed",
-                                   source="executor", context=context)
-            if chain_id:
-                self.journal.log_lifecycle(
-                    Journal.LIFECYCLE_ORDER_CLOSED,
-                    f"paper position closed ticket={int(ticket)} "
-                    f"reason={reason or 'CLOSE'}",
-                    decision_id=chain_id, source="executor",
-                    context=context)
+            with self.journal.transaction():
+                self.journal.delete_position(int(ticket))
+                self.journal.execute(
+                    "UPDATE trades SET status = ?, exit_price = ?, updated_at = ?, "
+                    "paper_realized_pnl = ? WHERE ticket = ? AND broker = 'PAPER'",
+                    (TRADE_CLOSED, price, utc_now_iso(),
+                     None, int(ticket)))
+                context = {"ticket": int(ticket), "profit": profit,
+                           "price": price, "reason": reason or "",
+                           "decision_id": chain_id}
+                self.journal.log_event("trade", "paper position closed",
+                                       source="executor", context=context)
+                if chain_id:
+                    self.journal.log_lifecycle(
+                        Journal.LIFECYCLE_ORDER_CLOSED,
+                        f"paper position closed ticket={int(ticket)} "
+                        f"reason={reason or 'CLOSE'}",
+                        decision_id=chain_id, source="executor",
+                        context=context)
+        self._positions.pop(int(ticket), None)
 
         return ExecutionResult(ok=True, status=TRADE_CLOSED,
                                ticket=int(ticket), price=price,
@@ -574,7 +637,21 @@ class PaperExecutor(Executor):
             except ExecutionRejected:
                 continue
             price = bid if position["side"] == "BUY" else ask
-            position["price_current"] = price
+            if self.paper_account is None:
+                position["price_current"] = price
+            if self.paper_account is not None:
+                profit = self.paper_account.profit(position, price)
+                with self.journal.transaction():
+                    self.paper_account._values()
+                    self.journal.upsert_position(
+                        ticket=ticket, symbol=position["symbol"],
+                        side=position["side"], volume=position["volume"],
+                        price_open=position["price_open"], price_current=price,
+                        sl=position["sl"], tp=position["tp"], profit=profit,
+                        magic=position["magic"])
+                    self.paper_account.observe()
+                position["price_current"] = price
+                position["profit"] = profit
 
             sl = position["sl"]
             tp = position["tp"]
@@ -600,18 +677,25 @@ class PaperExecutor(Executor):
                 result.message = "closed on stop loss" if hit_sl else "closed on take profit"
                 closed.append({"ticket": ticket, "reason": result.message,
                                "result": result})
-            elif self.journal:
-                profit = (price - position["price_open"]) * position["volume"] \
-                    if position["side"] == "BUY" \
-                    else (position["price_open"] - price) * position["volume"]
-                position["profit"] = profit
-                self.journal.upsert_position(
-                    ticket=ticket, symbol=position["symbol"],
-                    side=position["side"], volume=position["volume"],
-                    price_open=position["price_open"], price_current=price,
-                    sl=position["sl"], tp=position["tp"], profit=profit,
-                    magic=position["magic"],
+            elif self.journal and self.paper_account is None:
+                profit = (
+                    self.paper_account.profit(position, price)
+                    if self.paper_account is not None else
+                    (price - position["price_open"]) * position["volume"]
+                    * (1 if position["side"] == "BUY" else -1)
                 )
+                with self.journal.transaction():
+                    self.journal.upsert_position(
+                        ticket=ticket, symbol=position["symbol"],
+                        side=position["side"], volume=position["volume"],
+                        price_open=position["price_open"], price_current=price,
+                        sl=position["sl"], tp=position["tp"], profit=profit,
+                        magic=position["magic"],
+                    )
+                    if self.paper_account is not None:
+                        self.paper_account.observe()
+                position["price_current"] = price
+                position["profit"] = profit
         return closed
 
 
@@ -760,7 +844,9 @@ class LiveExecutor(Executor):
 def build_executor(mode: str, *, journal=None, gateway=None, state: str | None = None,
                    tick_provider=None, live_confirmed: bool = False,
                    live_guard: "LiveGuard | None" = None,
-                   demo_boundary: DemoExecutionBoundary | None = None) -> Executor:
+                   demo_boundary: DemoExecutionBoundary | None = None,
+                   paper_specs: dict[str, dict] | None = None,
+                   starting_balance: float = 10000.0) -> Executor:
     """Construct the executor for `mode`.
 
     PAPER is the default and requires nothing extra. LIVE requires both the
@@ -772,7 +858,8 @@ def build_executor(mode: str, *, journal=None, gateway=None, state: str | None =
     """
     if mode == MODE_PAPER:
         return PaperExecutor(journal=journal, gateway=gateway, state=state,
-                             tick_provider=tick_provider, live_guard=live_guard)
+                             tick_provider=tick_provider, live_guard=live_guard,
+                             paper_specs=paper_specs, starting_balance=starting_balance)
     if mode == MODE_LIVE:
         if not live_confirmed:
             raise ExecutionRejected(

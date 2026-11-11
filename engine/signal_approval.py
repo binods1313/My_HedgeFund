@@ -20,7 +20,7 @@ from engine.journal import (
 )
 from engine.commands import CommandOutcome
 from engine.journal import CMD_DONE, CMD_FAILED
-from engine.risk import RiskConfigError, RiskLimits, gateway_spread_points
+from engine.risk import RiskConfigError, RiskLimits, approval_spread_points
 
 _DRIFT_FRACTION = 0.5
 
@@ -160,24 +160,32 @@ def _handle(ctx: ApprovalContext, params: dict, *, approve: bool) -> CommandOutc
     stop = float(row["stop_loss"] or 0.0)
     volume = float(row["volume"] or 0.0)
     take_profit = row["take_profit"]
-    view = ctx.market_view(symbol) or {}
-    if not view.get("market_open", False):
-        return _fail("market closed", decision_id=decision_id)
-    if view.get("stale"):
-        return _fail("stale quote", decision_id=decision_id)
+    offline = (ctx.gateway is None and isinstance(ctx.executor, PaperExecutor)
+               and ctx.executor.paper_account is not None)
+    if offline:
+        ctx.journal.log_event(
+            "approval", "offline PAPER: market-open and drift not verified",
+            severity="WARNING", source="approval",
+            context={"decision_id": decision_id, "entry": entry})
+    else:
+        view = ctx.market_view(symbol) or {}
+        if not view.get("market_open", False):
+            return _fail("market closed", decision_id=decision_id)
+        if view.get("stale"):
+            return _fail("stale quote", decision_id=decision_id)
 
-    tick = ctx.tick_provider(symbol)
-    if tick is None:
-        return _fail("no quote", decision_id=decision_id)
-    quote = float(tick.ask if direction == "BUY" else tick.bid)
-    if stop > 0 and entry > 0:
-        threshold = _DRIFT_FRACTION * abs(entry - stop)
-        if threshold > 0 and abs(quote - entry) > threshold:
-            _finish_signal(ctx.journal, decision_id, "EXPIRED",
-                           ctx.decided_by, "drift")
-            return _fail("drift", decision_id=decision_id)
+        tick = ctx.tick_provider(symbol)
+        if tick is None:
+            return _fail("no quote", decision_id=decision_id)
+        quote = float(tick.ask if direction == "BUY" else tick.bid)
+        if stop > 0 and entry > 0:
+            threshold = _DRIFT_FRACTION * abs(entry - stop)
+            if threshold > 0 and abs(quote - entry) > threshold:
+                _finish_signal(ctx.journal, decision_id, "EXPIRED",
+                               ctx.decided_by, "drift")
+                return _fail("drift", decision_id=decision_id)
 
-    if ctx.risk is None or ctx.gateway is None or ctx.risk.journal is not ctx.journal:
+    if ctx.risk is None or ctx.risk.journal is not ctx.journal:
         return _fail("risk gate unavailable", decision_id=decision_id)
     if not isinstance(ctx.executor, PaperExecutor):
         return _fail("PAPER executor required", decision_id=decision_id)
@@ -189,8 +197,12 @@ def _handle(ctx: ApprovalContext, params: dict, *, approve: bool) -> CommandOutc
             entry=entry,
         )
         fingerprint = order_fingerprint(request)
-        decision, risk_decision_id = ctx.risk.evaluate_approval(
-            request, ctx.gateway, equity_tracker=ctx.equity_tracker)
+        if offline:
+            decision, risk_decision_id = ctx.risk.evaluate_approval(
+                request, ctx.gateway, executor=ctx.executor)
+        else:
+            decision, risk_decision_id = ctx.risk.evaluate_approval(
+                request, ctx.gateway, equity_tracker=ctx.equity_tracker)
     except (RiskConfigError, ExecutionRejected, RuntimeError, TimeoutError, ValueError) as exc:
         return _fail(f"risk gate: {exc}", decision_id=decision_id)
     if not decision.approved:
@@ -200,7 +212,8 @@ def _handle(ctx: ApprovalContext, params: dict, *, approve: bool) -> CommandOutc
         return _fail(reason, decision_id=decision_id)
 
     try:
-        latest_spread = gateway_spread_points(ctx.gateway, symbol)
+        latest_spread = approval_spread_points(
+            ctx.gateway, symbol, ctx.executor, ctx.risk.limits)
         if latest_spread > ctx.risk.limits.default_max_spread_points:
             return _fail("spread exceeds limit", decision_id=decision_id)
     except (RiskConfigError, RuntimeError, TimeoutError) as exc:
