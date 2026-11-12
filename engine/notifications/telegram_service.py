@@ -107,8 +107,8 @@ class _TelegramBot:
         self._token = token
         self._base = f"https://api.telegram.org/bot{token}"
 
-    def send_message(self, chat_id: int, text: str,
-                     parse_mode: str = "MarkdownV2") -> dict:
+    async def send_message(self, chat_id: int, text: str,
+                           parse_mode: str = "MarkdownV2") -> dict:
         resp = requests.post(
             f"{self._base}/sendMessage",
             json={"chat_id": chat_id, "text": text, "parse_mode": parse_mode},
@@ -228,7 +228,7 @@ async def init_telegram(journal: Journal | None = None) -> bool:
             journal.log_event("telegram", error_msg, severity="ERROR", source="telegram")
         return False
 
-        _bot = _TelegramBot(token)
+    _bot = _TelegramBot(token)
     _telegram_initialized = True
 
     logger.info("Telegram initialized - chat_id=%s", _chat_id)

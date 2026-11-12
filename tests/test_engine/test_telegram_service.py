@@ -202,6 +202,7 @@ def test_bot_token_not_in_repr():
 # ---------------------------------------------------------------------------
 
 def test_telegram_bot_send_message_mocked(monkeypatch):
+    import asyncio
     import engine.notifications.telegram_service as svc
 
     captured = {}
@@ -212,7 +213,7 @@ def test_telegram_bot_send_message_mocked(monkeypatch):
 
     monkeypatch.setattr(svc.requests, "post", fake_post)
     bot = _TelegramBot("token123")
-    bot.send_message(12345, "hello")
+    asyncio.run(bot.send_message(12345, "hello"))
     assert captured["json"]["chat_id"] == 12345
     assert captured["json"]["text"] == "hello"
 
