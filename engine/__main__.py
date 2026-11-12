@@ -796,6 +796,12 @@ class Engine:
             age = self.gateway.last_success_age()
         self.state.heartbeat(connected=readable, gateway_call_age=age)
         self._write_telemetry()
+        # Orchestrator "hold" enforcement: park PENDING signals past expiry
+        # as HOLD so they stay reviewable instead of lingering or vanishing.
+        try:
+            self.journal.hold_expired_pending()
+        except Exception:  # noqa: BLE001 - fail-open, never blocks the loop
+            pass
         # Scan stays inside the iteration, after the heartbeat, so a slow
         # cycle cannot skip the beat and a dedent cannot move it outside
         # the while that calls run_once. An approval command this iteration

@@ -827,6 +827,32 @@ class Journal:
             "SELECT COUNT(*) AS n FROM commands WHERE status = ?", (CMD_PENDING,))
         return int(row["n"]) if row else 0
 
+    def hold_expired_pending(self, *, now_iso: str | None = None) -> int:
+        """Auto-hold PENDING signals whose expiry has passed.
+
+        This is the orchestrator's "hold" enforcement: candidates the
+        operator has not yet decided on are parked as HOLD instead of
+        silently vanishing or lingering as PENDING. Held signals remain
+        reviewable and can still receive a later YES/NO.
+
+        Returns the number of signals transitioned to HOLD.
+        """
+        now = now_iso or utc_now_iso()
+        cur = self.execute(
+            "UPDATE signals SET status = 'HOLD', decided_by = 'autohold', "
+            "decided_at = ? WHERE status = 'PENDING' AND expires_at IS NOT NULL "
+            "AND expires_at <= ?",
+            (now, now),
+        )
+        n = getattr(cur, "rowcount", 0) or 0
+        if n:
+            self.log_event(
+                "approval", f"auto-held {n} expired pending signal(s)",
+                severity="INFO", source="journal",
+                context={"count": n, "ts": now},
+            )
+        return n
+
     # -- heartbeats ------------------------------------------------------
 
     def heartbeat(self, state: str, *, connected: bool = False,
