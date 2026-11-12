@@ -137,10 +137,17 @@ def _markdown_v2_escape(text: str) -> str:
     return re.sub(f"[{re.escape(escape_chars)}]", r"\\\g<0>", text)
 
 
+def _short_code(trade_id: str) -> str:
+    """6-character reply code: tail of the dash-stripped decision id."""
+    return trade_id.replace("-", "")[-6:]
+
+
 def _build_approval_message(trade: PendingTrade) -> str:
     """Build the MarkdownV2 approval message for a trade."""
 
     rationale_preview = trade.rationale[:80] + ("..." if len(trade.rationale) > 80 else "")
+
+    code = _short_code(trade.trade_id)
 
     msg = (f"🚀 Trade Setup Found\n\n"
            f"Symbol: {trade.symbol}\n"
@@ -152,9 +159,11 @@ def _build_approval_message(trade: PendingTrade) -> str:
            f"Strategy version: {trade.strategy_version}\n"
            f"Confidence: {trade.confidence:.0f}%\n\n"
            f"Rationale:\n{rationale_preview}\n\n"
-           f"Trade ID: {trade.trade_id}\n\n"
-           f"Reply:\nYES {trade.trade_id}\nto execute.\n\n"
-           f"Reply:\nNO {trade.trade_id}\nto cancel.")
+           f"Trade ID: {trade.trade_id}\n"
+           f"Short code: {code}\n\n"
+           f"Reply:\nYES {code}\nto execute.\n\n"
+           f"Reply:\nNO {code}\nto cancel.\n\n"
+           f"Reply:\nHOLD {code}\nto keep for later.")
 
     tm = trade.timemachine
     if isinstance(tm, dict) and tm.get("verdict"):

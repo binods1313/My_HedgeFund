@@ -240,7 +240,9 @@ class Engine:
     async def _handle_telegram_message(self, text: str, from_chat_id: int) -> None:
         """Process an incoming telegram message.
 
-        Routes YES/NO to the executor / cancellation logic.
+        Routes YES/NO/HOLD to the executor / cancellation logic. The reply
+        may carry either the full decision id or its 6-character suffix
+        (short code), resolved via ``_resolve_decision_id``.
         """
 
         result = await handle_approval_message(text, from_chat_id)
@@ -251,7 +253,10 @@ class Engine:
         # The approved/rejected result from handle_approval_message is a short-
         # lived decision. The pending trade carries the authority, so the next
         # step looks up the trade by its id and acts on that single record.
-        trade_id = self._extract_trade_id(text)
+        reply_ref = self._extract_trade_id(text)
+        if not reply_ref:
+            return
+        trade_id = self._resolve_decision_id(reply_ref)
         if not trade_id:
             return
 
@@ -261,6 +266,36 @@ class Engine:
             await self._handle_no_approval(trade_id)
         elif result == "held":
             await self._handle_hold_approval(trade_id)
+
+    def _resolve_decision_id(self, reply_ref: str) -> str | None:
+        """Resolve a reply token to a full decision id.
+
+        Accepts either the full UUID decision id or its trailing 6-character
+        short code. A short code must match exactly one actionable signal
+        (PENDING or HOLD); ambiguous/unknown replies return None.
+        """
+        reply_ref = reply_ref.strip()
+        if not reply_ref:
+            return None
+        # Full UUID form.
+        if len(reply_ref) == 36 and reply_ref.count("-") == 4:
+            row = self.journal.query_one(
+                "SELECT decision_id FROM signals WHERE decision_id = ? "
+                "AND status IN ('PENDING', 'HOLD')",
+                (reply_ref,),
+            )
+            return row["decision_id"] if row else None
+        # Short code (suffix of dash-stripped decision id). Match against the
+        # stripped tail so the pure-hex code matches the stored UUID.
+        rows = self.journal.query(
+            "SELECT decision_id FROM signals "
+            "WHERE replace(decision_id, '-', '') LIKE ? "
+            "AND status IN ('PENDING', 'HOLD')",
+            (f"%{reply_ref}",),
+        )
+        if len(rows) == 1:
+            return rows[0]["decision_id"]
+        return None
 
     @staticmethod
     def _extract_trade_id(text: str) -> str | None:
