@@ -7,6 +7,7 @@ from ui.components.ai_signals import render_ai_signals
 from ui.components.alert_banner import render_alert_banner
 from ui.components.analytics_row import render_analytics_row
 from ui.components.auxiliary_views import render_journal_view
+from ui.components.stage9_ops import render_stage9_ops
 from ui.components.chart import render_chart
 from ui.components.finviz_links import render_finviz_links
 from ui.components.header import TAB_LABELS, render_header
@@ -66,5 +67,7 @@ elif view == TAB_LABELS[5]:
     render_journal_view(snapshot)
 elif view == TAB_LABELS[6]:
     render_research_desk(config.symbols.whitelist)
+elif view == TAB_LABELS[7]:
+    render_stage9_ops()
 
 st.caption(stamp_text())

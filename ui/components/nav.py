@@ -26,9 +26,10 @@ TAB_LABELS = (
     "📰 Live Market News",
     "🧾 Journal",
     "🔬 Research Desk",
+    "🛡️ Stage9 Ops",
 )
 
-_SLUGS = ("exchange", "portfolio", "ai_signals", "signals", "news", "journal", "research")
+_SLUGS = ("exchange", "portfolio", "ai_signals", "signals", "news", "journal", "research", "stage9")
 _IST = ZoneInfo("Asia/Kolkata")
 
 
@@ -91,6 +92,8 @@ def _render_facts(slug: str, snapshot: RunSnapshot) -> None:
         _news_facts(snapshot)
     elif slug == "research":
         _research_facts(snapshot)
+    elif slug == "stage9":
+        _stage9_facts(snapshot)
     else:
         _journal_facts(snapshot)
 
@@ -207,6 +210,16 @@ def _journal_facts(snapshot: RunSnapshot) -> None:
         if stamp.astimezone(_IST).date() == today:
             count += 1
     _line("WARN/ERROR today", str(count))
+
+
+def _stage9_facts(snapshot: RunSnapshot) -> None:
+    from ui.stage9_ops_data import read_scanner_health
+    h = read_scanner_health()
+    _line("Scans today", h["scans_today"])
+    _line("Evals today", h["evals_today"])
+    _line("4/5", h["a4"])
+    _line("5/5", h["a5"])
+    _line("Last eval", (h["last_eval"] or "—")[11:19])
 
 
 def _top_exposure(snapshot: RunSnapshot) -> str:
