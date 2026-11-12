@@ -1,0 +1,213 @@
+# Demo validation launch config (Stage 8/9).
+# Copy of config.yaml with ONLY the execution mode changed (PAPER -> LIVE), so
+# the engine uses the real MT5 terminal while the DemoExecutionBoundary gates
+# every submit to a trade_mode=0 demo account. No strategy/threshold/risk
+# values are changed — the program is frozen.
+#
+# Launch (operator):  .venv\Scripts\python -m engine --config config_demo.yaml --live
+# (approve_first; human approval required for every trade; no auto execution.)
+
+# ── Tick / Feed Validation ───────────────────────────────────────────────────
+feed:
+  max_tick_age_seconds: 30
+  max_spread_pct_of_ask: 0.05
+
+# ── Tradable Symbol Whitelist ─────────────────────────────────────────────────
+trading:
+  tradable_symbols:
+    - EURUSD
+    - GBPUSD
+    - USDJPY
+    - USDCAD
+    - USDCHF
+    - AUDUSD
+    - NZDUSD
+    - EURGBP
+    - EURJPY
+    - GBPJPY
+    - AUDJPY
+    - CHFJPY
+    - XAUUSD
+    - XAGUSD
+    - XAUEUR
+    - XAUAUD
+
+symbols:
+  mapping:
+    EURGBP#: EURGBP
+    EURJPY#: EURJPY
+    GBPJPY#: GBPJPY
+  volume_cap_default_multiplier: 10
+  volumes: {}
+  whitelist:
+    forex:
+      - EURUSD
+      - GBPUSD
+      - USDJPY
+      - USDCAD
+      - USDCHF
+      - AUDUSD
+      - NZDUSD
+      - EURGBP
+      - EURJPY
+      - GBPJPY
+      - AUDJPY
+      - CHFJPY
+    metals_commodities:
+      - XAUUSD
+      - XAGUSD
+      - XAUEUR
+      - XAUAUD
+    crypto: []
+    indices: []
+  overrides:
+    BTCUSD#:
+      max_spread_points: 500
+    ETHUSD#:
+      max_spread_points: 500
+    US500Cash#:
+      max_spread_points: 30
+    US30Cash#:
+      max_spread_points: 30
+    US100Cash#:
+      max_spread_points: 30
+    UK100Cash#:
+      max_spread_points: 30
+
+# ── Risk Limits ──────────────────────────────────────────────────────────────
+risk:
+  risk_per_trade_pct: 1.0
+  daily_loss_limit_pct: 3.0
+  max_drawdown_pct: 10.0
+  max_open_trades: 5
+  max_total_exposure_pct: 10.0
+  default_max_spread_points: 30
+
+# ── Confidence Engine Weights ────────────────────────────────────────────────
+confidence:
+  execution_threshold: 85
+  weights:
+    trend: 0.25
+    momentum: 0.25
+    volatility: 0.15
+    volume: 0.15
+    structure: 0.20
+  asset_class_overrides:
+    forex:
+      volume: 0.05
+      structure: 0.30
+
+# ── LLM Validation ───────────────────────────────────────────────────────────
+llm:
+  hallucination_tolerances:
+    price: 0.002
+    ema: 0.002
+    atr: 0.05
+    rsi_points: 2.0
+    macd: 0.10
+    macd_abs_floor: 0.00001
+  confidence_adjust_min: -20
+  confidence_adjust_max: 0
+  timeout_seconds: 25
+  max_retries: 0
+
+# ── Trade Manager ────────────────────────────────────────────────────────────
+trade_manager:
+  breakeven_at_r: 1.0
+  breakeven_buffer_points: 5
+  partial_close_at_r: 2.0
+  trailing_mode: atr
+  trailing_atr_multiplier: 1.5
+  take_profit_multiplier: 3.0
+
+# ── Scanner ──────────────────────────────────────────────────────────────────
+scanner:
+  timeframe_entry: M15
+  timeframe_htf: H4
+  candles_required: 300
+  max_scan_seconds: 10
+  scan_cadence: on_new_bar
+  ai_signals_enabled: true
+
+brain:
+  mode: none
+  min_confidence: 0.55
+
+# ── Kronos (advisory, frozen) ────────────────────────────────────────────────
+kronos:
+  enabled: true
+  endpoint: http://127.0.0.1:8610
+  timeout_seconds: 60
+  horizon_bars: 8
+  sample_count: 8
+  min_agreement: 0.60
+  max_age_seconds: 600
+
+# ── Time Machine (advisory, frozen) ───────────────────────────────────────────
+timemachine:
+  enabled: true
+  replays: 2000
+  seed: 19
+  window: 2
+  until: "23:45"
+  timeout_seconds: 60
+  show_in_telegram: true
+
+# ── Trading Sessions ─────────────────────────────────────────────────────────
+sessions:
+  forex:
+    allowed_utc_hours: [7, 20]
+  metals_commodities:
+    allowed_utc_hours: [7, 20]
+  crypto:
+    allowed_utc_hours: [0, 23]
+  indices:
+    allowed_utc_hours: [13, 21]
+  block_friday_after_utc_hour: 20
+  block_sunday_before_utc_hour: 21
+
+# ── Verification ─────────────────────────────────────────────────────────────
+verification:
+  asset_classes:
+    Forex Currencies:
+      required: true
+      allow_stale_feed: false
+      max_tick_age_seconds: 60
+    Metals & Commodities:
+      required: true
+      allow_stale_feed: false
+      max_tick_age_seconds: 60
+    Indices & Equities:
+      required: false
+      allow_stale_feed: true
+      max_tick_age_seconds: 60
+    Crypto Assets:
+      required: false
+      allow_stale_feed: false
+      max_tick_age_seconds: 60
+
+# ── Display ──────────────────────────────────────────────────────────────────
+display:
+  margin_level_na_below: 1.0
+  margin_level_na_below_currency: ACCOUNT
+
+# ── Mode ──────────────────────────────────────────────────────────────────────
+# LIVE + --live is required for the real MT5 demo terminal; the demo boundary
+# gates every order to trade_mode=0. approve_first execution mode is the only
+# execution mode implemented.
+mode: LIVE
+live_confirmation_required: true
+
+# ── Engine ────────────────────────────────────────────────────────────────────
+engine:
+  magic_number: 100100
+  heartbeat_seconds: 5
+  offline_after_seconds: 15
+  command_poll_seconds: 1
+  reconcile_on_start: true
+  db_path: data/engine_demo_validation.db
+  backup_dir: backups
+  gateway:
+    call_timeout_seconds: 10
+    reconnect_backoff_seconds: [1, 2, 4, 8, 16, 30]
+    order_lookback_seconds: 120
