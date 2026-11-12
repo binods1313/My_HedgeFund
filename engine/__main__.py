@@ -1072,7 +1072,11 @@ def build_engine(*, config_path: Path | str | None = None,
     )
 
     strategy = None
-    if config.mode == "PAPER" and getattr(config, "ai_signals_enabled", False):
+    # Wiring correction (Stage 9 approval): candidate generation must be
+    # attached whenever ai_signals_enabled is set, not only in PAPER mode.
+    # LIVE/demo mode uses the same approved confluence strategy evaluator; the
+    # demo boundary and approve_first gates remain the execution authority.
+    if getattr(config, "ai_signals_enabled", False):
         from engine.strategy import evaluate as _strategy_evaluate
         strategy = _strategy_evaluate
 
