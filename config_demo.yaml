@@ -198,6 +198,14 @@ display:
 mode: LIVE
 live_confirmation_required: true
 
+# ── Orchestrator hold delegation ──────────────────────────────────────────────
+# YOU (operator) own YES/NO on fresh candidates. The orchestrator owns HOLD:
+# candidates you don't answer are auto-parked, and when this flag is on they
+# are then executed through the demo-gated connector (risk gates + demo
+# boundary still apply), capped per day so it cannot run away.
+auto_execute_held: true
+auto_execute_held_max_per_day: 10
+
 # ── Engine ────────────────────────────────────────────────────────────────────
 engine:
   magic_number: 100100
