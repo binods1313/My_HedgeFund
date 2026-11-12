@@ -70,7 +70,8 @@ def _render_metrics() -> None:
     ]
     for col, (label, value) in zip(cols, cells):
         with col:
-            accent_card(label, str(value))
+            with accent_card("cyan", f"metrics-{label}"):
+                st.write(str(value))
 
 
 def _render_timeline() -> None:
@@ -99,7 +100,8 @@ def _render_scanner_health() -> None:
     ]
     for col, (label, value) in zip(cols, cells):
         with col:
-            accent_card(label, str(value))
+            with accent_card("violet", f"scanner-{label}"):
+                st.write(str(value))
 
 
 def _render_candidate_feed() -> None:
@@ -115,7 +117,7 @@ def _render_candidate_feed() -> None:
         }
         for c in cands
     ]
-    st.dataframe(rows, use_container_width=True, hide_index=True)
+    st.dataframe(rows, width="stretch", hide_index=True)
 
 
 def _render_near_miss_feed() -> None:
@@ -123,7 +125,7 @@ def _render_near_miss_feed() -> None:
     if not nm:
         st.info("No near-misses (≥3/5) in recent evaluations.")
         return
-    st.dataframe(nm, use_container_width=True, hide_index=True)
+    st.dataframe(nm, width="stretch", hide_index=True)
 
 
 def _render_approval_queue() -> None:
@@ -131,7 +133,7 @@ def _render_approval_queue() -> None:
     if not q:
         st.info("No pending approvals.")
         return
-    st.dataframe(q, use_container_width=True, hide_index=True)
+    st.dataframe(q, width="stretch", hide_index=True)
 
 
 def _render_candidate_detail() -> None:
