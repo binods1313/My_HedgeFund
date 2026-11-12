@@ -37,7 +37,7 @@ symbols:
     EURGBP#: EURGBP
     EURJPY#: EURJPY
     GBPJPY#: GBPJPY
-  volume_cap_default_multiplier: 10
+  volume_cap_default_multiplier: 100
   volumes: {}
   whitelist:
     forex:
