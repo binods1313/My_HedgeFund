@@ -592,8 +592,12 @@ class ScanCycle:
             raise
 
     def _precheck(self, state, mode, online, allowed, now_m) -> str | None:
-        if str(mode).upper() != "PAPER":
-            return "NOT_PAPER"
+        # Wiring correction (Stage 9 approval): candidate generation must run
+        # in LIVE/demo mode as well as PAPER. Scanning only creates PENDING
+        # candidate rows; execution remains gated by the demo boundary and
+        # approve_first, which are checked at submit time.
+        if str(mode).upper() not in ("PAPER", "LIVE"):
+            return f"NOT_MODE_{mode}"
         current = getattr(state, "state", None)
         if current != STATE_IDLE:
             return f"STATE_{current}"
