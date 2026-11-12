@@ -102,3 +102,24 @@ that the requested client access is granted and create-instance access is
 denied. That check does not establish that the pipe was visible or open when
 `CreateFile` ran. Do not change the DACL, namespace, worker privileges, or
 launch model on the assumption that session isolation caused a failure.
+
+### Interactive credential test launcher
+
+`scripts\worker_ipc_launcher.ps1` is an opt-in test helper, not a production
+worker launcher. Run it as the Binod engine identity in an interactive session.
+It prompts for the worker password as a SecureString and does not put it in
+arguments, environment variables, or logs. Windows must briefly receive a
+clear-text password in unmanaged memory; the helper zeroes and frees that buffer
+immediately after the call completes and disposes the SecureString on exit.
+
+The helper starts the selected worker identity test suspended with
+`CreateProcessWithLogonW`, checks the child's worker SID and session against
+the launcher before resuming, passes a minimal explicit environment, waits for
+the test, and propagates its exit code. The worker may open a separate console.
+The helper prints and removes a uniquely named JUnit report in `C:\Users\Public`;
+it contains test output, not credentials. The worker identity must be able to
+create that report.
+The actual engine identity test must run separately and concurrently. A test
+success requires both exit codes to be zero and both identity assertions to
+pass; launch or logon failure is not IPC evidence. This helper does not establish
+why cross-session connections failed or replace the capability tests.
