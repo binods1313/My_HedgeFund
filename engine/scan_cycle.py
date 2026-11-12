@@ -23,6 +23,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Callable
 
 from engine.journal import Journal, utc_now_iso
+from engine.config import STRATEGY_VERSION
 from engine.risk import RiskConfigError
 from engine.state import STATE_IDLE, STATE_SCANNING
 from quote_clock import detect_broker_offset_seconds
@@ -949,6 +950,19 @@ class ScanCycle:
                 f"{symbol}: PENDING signal written (decision={decision_id})",
                 decision_id=decision_id, context={"kind": "signal_pending"},
             )
+            self._notify_telegram_approval(
+                journal,
+                symbol=symbol,
+                direction=direction,
+                entry=entry_price,
+                stop_loss=stop_loss,
+                take_profit=take_profit,
+                volume=volume,
+                confidence=score,
+                rationale=f"{direction} {symbol} confluence {score:.0%}",
+                strategy_version=getattr(signal, "strategy_version", STRATEGY_VERSION),
+                decision_id=decision_id,
+            )
             self._maybe_kronos(journal, symbol, signal, decision_id, bar_ts, stamp, df)
             return 1
 
@@ -971,6 +985,19 @@ class ScanCycle:
             Journal.LIFECYCLE_SIGNAL_GENERATED,
             f"{symbol}: PENDING signal written (decision={decision_id})",
             decision_id=decision_id, context={"kind": "signal_pending"},
+        )
+        self._notify_telegram_approval(
+            journal,
+            symbol=symbol,
+            direction=direction,
+            entry=entry_price,
+            stop_loss=self._derive_stop(signal, df),
+            take_profit=getattr(signal, "take_profit", None),
+            volume=None,
+            confidence=getattr(signal, "confidence", 0.0) or 0.0,
+            rationale=f"{direction} {symbol} confluence",
+            strategy_version=getattr(signal, "strategy_version", STRATEGY_VERSION),
+            decision_id=decision_id,
         )
         self._maybe_kronos(journal, symbol, signal, decision_id, bar_ts, stamp, df)
         return 1
@@ -1005,6 +1032,63 @@ class ScanCycle:
                 )
             except Exception:  # noqa: BLE001
                 pass
+
+    def _notify_telegram_approval(self, journal: Journal, *,
+                                   symbol: str, direction: str,
+                                   entry: float, stop_loss: float | None,
+                                   take_profit: float | None,
+                                   volume: float | None,
+                                   confidence: float,
+                                   rationale: str,
+                                   strategy_version: str,
+                                   decision_id: str) -> bool:
+        """Send a Telegram approval prompt for a freshly written PENDING signal.
+
+        This is the wiring from the scan cycle to the Telegram approval layer:
+        a PENDING signal that passed the risk pre-check is presented to the
+        human operator (YES/NO) via the bot. The trade id sent is the signal's
+        ``decision_id``, which is exactly what the YES/NO handlers enqueue as
+        ``APPROVE_SIGNAL``/``REJECT_SIGNAL`` params.
+
+        Fail-open: any error is journaled and never propagates. Returns True
+        when the message was sent.
+        """
+        try:
+            import asyncio
+            from engine.notifications.telegram_service import (
+                PendingTrade,
+                send_approval_message,
+            )
+            trade = PendingTrade(
+                trade_id=decision_id,
+                symbol=symbol,
+                direction=direction,
+                entry=entry,
+                stop_loss=stop_loss if stop_loss is not None else 0.0,
+                take_profit=take_profit if take_profit is not None else 0.0,
+                lot_size=volume if volume is not None else 0.0,
+                confidence=confidence,
+                rationale=rationale,
+                strategy_version=strategy_version,
+            )
+            sent = asyncio.run(send_approval_message(trade, journal))
+            if not sent:
+                journal.log_event(
+                    "telegram", "Telegram approval message not sent",
+                    severity="WARNING", source="scan_cycle",
+                    context={"decision_id": decision_id, "symbol": symbol},
+                )
+            return bool(sent)
+        except Exception as exc:  # noqa: BLE001 - fail-open
+            try:
+                journal.log_event(
+                    "telegram", f"approval notify failed: {exc}",
+                    severity="WARNING", source="scan_cycle",
+                    context={"decision_id": decision_id, "symbol": symbol},
+                )
+            except Exception:  # noqa: BLE001
+                pass
+            return False
 
     def _log_evaluation(self, journal, symbol, signal, bar_open_epoch,
                         decision_id, decision_inputs, cycle_id, stamp) -> None:
