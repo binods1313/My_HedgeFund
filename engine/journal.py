@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any, Iterable
 
 # Bump when adding a migration. Never edit a shipped migration in place.
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 _APPROVAL_PROCESS_NONCE = object()
 _APPROVAL_REFERENCES: dict[tuple[str, int, str], "HumanApprovalToken"] = {}
 _APPROVAL_ATTEMPTS_LOCK = threading.Lock()
