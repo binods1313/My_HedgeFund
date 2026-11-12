@@ -359,8 +359,8 @@ async def handle_approval_message(text: str, from_chat_id: int) -> str:
 
     text = text.strip()
 
-    # Match YES/NO/APPROVE/REJECT followed by the decision id.
-    match = re.match(r"^(YES|NO|APPROVE|REJECT)\s+(\S+)$", text)
+    # Match YES/NO/HOLD/APPROVE/REJECT followed by the decision id.
+    match = re.match(r"^(YES|NO|HOLD|APPROVE|REJECT)\s+(\S+)$", text)
     if not match:
         return "unknown"
 
@@ -369,6 +369,8 @@ async def handle_approval_message(text: str, from_chat_id: int) -> str:
         return "approved"
     if command in ("NO", "REJECT"):
         return "rejected"
+    if command == "HOLD":
+        return "held"
 
     return "unknown"
 

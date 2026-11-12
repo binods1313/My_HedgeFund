@@ -382,9 +382,95 @@ MIGRATION_6 = [
     """,
 ]
 
+MIGRATION_7 = [
+    # Add the HOLD signal status (operator parks a candidate without
+    # deciding; a held signal can later be YES/NO'd). SQLite cannot alter
+    # a CHECK constraint in place, so the signals table is rebuilt with the
+    # new status in the CHECK, mirroring the MIGRATION_4 rebuild pattern.
+    """
+    CREATE TABLE signals_v7 (
+        id                          INTEGER PRIMARY KEY AUTOINCREMENT,
+        symbol                      TEXT NOT NULL,
+        direction                   TEXT NOT NULL,
+        score                       REAL NOT NULL,
+        bar_ts                      INTEGER,
+        ts                          TEXT NOT NULL,
+        decision_id                 TEXT NOT NULL UNIQUE,
+        status                      TEXT NOT NULL DEFAULT 'LEGACY'
+                                    CHECK (status IN (
+                                        'PENDING', 'APPROVED', 'REJECTED',
+                                        'EXPIRED', 'SUPERSEDED', 'EXECUTED',
+                                        'FAILED', 'NEEDS_REVIEW', 'HOLD',
+                                        'LEGACY'
+                                    )),
+        strategy                    TEXT NOT NULL DEFAULT 'confluence',
+        timeframe                   TEXT NOT NULL DEFAULT 'M15',
+        entry_price                 REAL,
+        stop_loss                   REAL,
+        take_profit                 REAL,
+        volume                      REAL,
+        expires_at                  TEXT,
+        decided_by                  TEXT,
+        decided_at                  TEXT,
+        blocks_json                 TEXT NOT NULL DEFAULT '{}',
+        reject_reason               TEXT,
+        superseded_by_decision_id   TEXT,
+        is_test                     INTEGER NOT NULL DEFAULT 0
+                                    CHECK (is_test IN (0, 1)),
+        test_tag                    TEXT,
+        strategy_version            TEXT,
+        CHECK (bar_ts IS NOT NULL OR is_test = 1),
+        CHECK (status = 'LEGACY' OR expires_at IS NOT NULL)
+    )
+    """,
+    """
+    INSERT INTO signals_v7 (
+        id, symbol, direction, score, bar_ts, ts, decision_id, status,
+        strategy, timeframe, entry_price, stop_loss, take_profit, volume,
+        expires_at, decided_by, decided_at, blocks_json, reject_reason,
+        superseded_by_decision_id, is_test, test_tag, strategy_version
+    )
+    SELECT id, symbol, direction, score, bar_ts, ts, decision_id, status,
+           strategy, timeframe, entry_price, stop_loss, take_profit, volume,
+           expires_at, decided_by, decided_at, blocks_json, reject_reason,
+           superseded_by_decision_id, is_test, test_tag, strategy_version
+    FROM signals
+    """,
+    "DROP TABLE signals",
+    "ALTER TABLE signals_v7 RENAME TO signals",
+    """
+    CREATE UNIQUE INDEX idx_signals_bar_strategy
+    ON signals (symbol, strategy, bar_ts)
+    WHERE is_test = 0 AND bar_ts IS NOT NULL
+    """,
+    """
+    CREATE UNIQUE INDEX idx_signals_one_pending
+    ON signals (symbol)
+    WHERE status = 'PENDING'
+    """,
+    # Recreate the pending-identity triggers (dropped with the old table).
+    """
+    CREATE TRIGGER protect_pending_signal_identity
+    BEFORE UPDATE ON signals
+    WHEN OLD.status = 'PENDING' AND (
+        OLD.symbol IS NOT NEW.symbol OR OLD.direction IS NOT NEW.direction OR
+        OLD.entry_price IS NOT NEW.entry_price OR OLD.stop_loss IS NOT NEW.stop_loss OR
+        OLD.take_profit IS NOT NEW.take_profit OR OLD.volume IS NOT NEW.volume OR
+        OLD.strategy IS NOT NEW.strategy OR OLD.decision_id IS NOT NEW.decision_id OR
+        OLD.strategy_version IS NOT NEW.strategy_version
+    )
+    BEGIN SELECT RAISE(ABORT, 'pending signal identity is immutable'); END
+    """,
+    """
+    CREATE TRIGGER protect_pending_signal_deletion
+    BEFORE DELETE ON signals WHEN OLD.status = 'PENDING'
+    BEGIN SELECT RAISE(ABORT, 'pending signal identity is immutable'); END
+    """,
+]
+
 MIGRATIONS: dict[int, list[str]] = {
     1: MIGRATION_1, 2: MIGRATION_2, 3: MIGRATION_3, 4: MIGRATION_4,
-    5: MIGRATION_5, 6: MIGRATION_6,
+    5: MIGRATION_5, 6: MIGRATION_6, 7: MIGRATION_7,
 }
 
 

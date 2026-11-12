@@ -117,6 +117,43 @@ def handle_reject(ctx: ApprovalContext, params: dict) -> CommandOutcome:
     return _handle(ctx, params, approve=False)
 
 
+def handle_hold(ctx: ApprovalContext, params: dict) -> CommandOutcome:
+    """Operator hold: park a PENDING signal without deciding.
+
+    The signal keeps its decision_id and expiry; status moves to HOLD so
+    the per-symbol PENDING slot frees up while the candidate stays
+    reviewable. A later YES/NO is still accepted because _handle admits
+    both PENDING and HOLD.
+    """
+    decision_id = str((params or {}).get("decision_id") or "").strip()
+    if not decision_id:
+        return _fail("HOLD_SIGNAL requires decision_id")
+
+    row = ctx.journal.query_one(
+        "SELECT * FROM signals WHERE decision_id = ?", (decision_id,))
+    if row is None:
+        return _fail("unknown decision_id", decision_id=decision_id)
+    if row["status"] != "PENDING":
+        return _fail("already decided", decision_id=decision_id)
+
+    claimed = ctx.journal.execute(
+        "UPDATE signals SET status = 'HOLD', decided_by = ?, decided_at = ? "
+        "WHERE decision_id = ? AND status = 'PENDING'",
+        (ctx.decided_by, utc_now_iso(), decision_id),
+    )
+    if getattr(claimed, "rowcount", 1) == 0:
+        return _fail("already decided", decision_id=decision_id)
+
+    ctx.journal.log_event(
+        "approval", "signal held by operator",
+        severity="INFO", source="approval",
+        context={"decision_id": decision_id, "symbol": row["symbol"],
+                 "direction": row["direction"]},
+    )
+    return CommandOutcome(ok=True, status=CMD_DONE, result="held",
+                          reason="")
+
+
 def _handle(ctx: ApprovalContext, params: dict, *, approve: bool) -> CommandOutcome:
     decision_id = str((params or {}).get("decision_id") or "").strip()
     if not decision_id:
@@ -127,7 +164,7 @@ def _handle(ctx: ApprovalContext, params: dict, *, approve: bool) -> CommandOutc
     if row is None:
         return _fail("unknown decision_id", decision_id=decision_id)
 
-    if row["status"] != "PENDING":
+    if row["status"] not in ("PENDING", "HOLD"):
         return _fail("already decided", decision_id=decision_id)
 
     if not approve:
@@ -221,7 +258,7 @@ def _handle(ctx: ApprovalContext, params: dict, *, approve: bool) -> CommandOutc
 
     claimed = ctx.journal.execute(
         "UPDATE signals SET status = 'APPROVED', decided_by = ?, decided_at = ? "
-        "WHERE decision_id = ? AND status = 'PENDING'",
+        "WHERE decision_id = ? AND status IN ('PENDING', 'HOLD')",
         (ctx.decided_by, utc_now_iso(), decision_id),
     )
     if getattr(claimed, "rowcount", 1) == 0:
@@ -277,7 +314,8 @@ def _finish_signal(journal: Journal, decision_id: str, status: str,
                    decided_by: str, reason: str) -> None:
     journal.execute(
         "UPDATE signals SET status = ?, decided_by = ?, decided_at = ?, "
-        "reject_reason = ? WHERE decision_id = ? AND status IN ('PENDING', 'APPROVED')",
+        "reject_reason = ? WHERE decision_id = ? "
+        "AND status IN ('PENDING', 'HOLD', 'APPROVED')",
         (status, decided_by, utc_now_iso(), reason, decision_id),
     )
 

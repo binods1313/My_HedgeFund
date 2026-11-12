@@ -259,14 +259,16 @@ class Engine:
             await self._handle_yes_approval(trade_id)
         elif result == "rejected":
             await self._handle_no_approval(trade_id)
+        elif result == "held":
+            await self._handle_hold_approval(trade_id)
 
     @staticmethod
     def _extract_trade_id(text: str) -> str | None:
-        """Extract the trade id from an incoming YES/NO telegram message."""
+        """Extract the trade id from an incoming YES/NO/HOLD telegram message."""
 
         import re as _re
 
-        match = _re.match(r"^(?:YES|NO|APPROVE|REJECT)\s+(\S+)$", text.strip())
+        match = _re.match(r"^(?:YES|NO|HOLD|APPROVE|REJECT)\s+(\S+)$", text.strip())
         if not match:
             return None
         return match.group(1)
@@ -293,6 +295,19 @@ class Engine:
                 COMMAND_REJECT_SIGNAL,
                 {"decision_id": trade_id, "source": "telegram"},
                 dedupe_key=f"{COMMAND_REJECT_SIGNAL}:{trade_id}",
+            )
+        except sqlite3.IntegrityError:
+            return
+
+    async def _handle_hold_approval(self, trade_id: str) -> None:
+        """Enqueue HOLD_SIGNAL. The engine handler parks the candidate."""
+        from engine.commands import COMMAND_HOLD_SIGNAL
+        import sqlite3
+        try:
+            self.journal.enqueue_command(
+                COMMAND_HOLD_SIGNAL,
+                {"decision_id": trade_id, "source": "telegram"},
+                dedupe_key=f"{COMMAND_HOLD_SIGNAL}:{trade_id}",
             )
         except sqlite3.IntegrityError:
             return
