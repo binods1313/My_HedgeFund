@@ -827,7 +827,7 @@ class Journal:
             "SELECT COUNT(*) AS n FROM commands WHERE status = ?", (CMD_PENDING,))
         return int(row["n"]) if row else 0
 
-    def hold_expired_pending(self, *, now_iso: str | None = None) -> int:
+    def hold_expired_pending(self, *, now_iso: str | None = None) -> list[str]:
         """Auto-hold PENDING signals whose expiry has passed.
 
         This is the orchestrator's "hold" enforcement: candidates the
@@ -835,23 +835,42 @@ class Journal:
         silently vanishing or lingering as PENDING. Held signals remain
         reviewable and can still receive a later YES/NO.
 
-        Returns the number of signals transitioned to HOLD.
+        Returns the list of decision_ids transitioned to HOLD.
         """
         now = now_iso or utc_now_iso()
-        cur = self.execute(
-            "UPDATE signals SET status = 'HOLD', decided_by = 'autohold', "
-            "decided_at = ? WHERE status = 'PENDING' AND expires_at IS NOT NULL "
-            "AND expires_at <= ?",
-            (now, now),
+        # Select the eligible PENDING ids first; they are exactly what the
+        # UPDATE below will transition to HOLD (a status change cannot alter
+        # the id set, so the pre-selected list is authoritative and idempotent).
+        rows = self.query(
+            "SELECT decision_id FROM signals WHERE status = 'PENDING' "
+            "AND expires_at IS NOT NULL AND expires_at <= ?",
+            (now,),
         )
-        n = getattr(cur, "rowcount", 0) or 0
-        if n:
-            self.log_event(
-                "approval", f"auto-held {n} expired pending signal(s)",
-                severity="INFO", source="journal",
-                context={"count": n, "ts": now},
+        held = [r["decision_id"] for r in rows]
+        if held:
+            self.execute(
+                "UPDATE signals SET status = 'HOLD', decided_by = 'autohold', "
+                "decided_at = ? WHERE status = 'PENDING' AND expires_at IS NOT NULL "
+                "AND expires_at <= ?",
+                (now, now),
             )
-        return n
+            self.log_event(
+                "approval", f"auto-held {len(held)} expired pending signal(s)",
+                severity="INFO", source="journal",
+                context={"count": len(held), "decision_ids": held, "ts": now},
+            )
+        return held
+
+    def executed_today(self, *, now: datetime | None = None) -> int:
+        """Count signals marked EXECUTED since today's UTC start."""
+        ref = now or datetime.now(timezone.utc)
+        start = ref.replace(hour=0, minute=0, second=0, microsecond=0).isoformat()
+        row = self.query_one(
+            "SELECT COUNT(*) AS n FROM signals WHERE status = 'EXECUTED' "
+            "AND decided_at >= ?",
+            (start,),
+        )
+        return int(row["n"]) if row else 0
 
     # -- heartbeats ------------------------------------------------------
 

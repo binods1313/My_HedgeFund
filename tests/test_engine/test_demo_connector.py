@@ -223,3 +223,13 @@ def test_duplicate_approval_blocked(connector):
     assert connector.approve_and_submit(trade_id)["status"] == "executed"
     with pytest.raises(DemoConnectorError, match="duplicate approval blocked"):
         connector.approve_and_submit(trade_id)
+
+
+# 11. A caller-supplied trade_id (decision_id) round-trips to execution ----
+def test_fixed_trade_id_roundtrip(connector, journal, gateway):
+    trade_id, _, _, _ = candidate(connector, trade_id="dec-abc-123")
+    assert trade_id == "dec-abc-123"
+    out = connector.approve_and_submit(trade_id)
+    assert out["status"] == "executed"
+    assert gateway.sent and gateway.sent[0]["symbol"] == "EURUSD"
+    assert [row["ticket"] for row in journal.positions()] == [9001]

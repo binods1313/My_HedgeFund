@@ -146,10 +146,15 @@ class EngineConfig:
     volume_caps: dict[str, float] = field(default_factory=dict)
     #: Multiplier used when a symbol has no explicit ``volume_cap``.
     volume_cap_default_multiplier: int = 10
+    #: Orchestrator hold delegation: execute held (auto-parked) candidates
+    #: without waiting for a human YES. Gated to demo and capped per day.
+    auto_execute_held: bool = False
+    auto_execute_held_max_per_day: int = 10
     #: Observatory Kronos settings (None = disabled). Never a trade gate.
     kronos: Any = None
     #: Time Machine settings (None = disabled). Advisory pre-approval check.
     timemachine: Any = None
+    #: Brain strategy mode and settings.
     brain: Any = None
 
     @property
@@ -285,6 +290,10 @@ def load_engine_config(root: Path | str | None = None,
         volume_caps=_parse_volume_caps(symbols_section),
         volume_cap_default_multiplier=int(
             symbols_section.get("volume_cap_default_multiplier", 10)
+        ),
+        auto_execute_held=bool(raw.get("auto_execute_held", False)),
+        auto_execute_held_max_per_day=int(
+            raw.get("auto_execute_held_max_per_day", 10)
         ),
         kronos=kronos,
         timemachine=timemachine,

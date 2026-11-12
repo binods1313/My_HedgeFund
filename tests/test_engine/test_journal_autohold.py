@@ -32,9 +32,9 @@ def test_hold_expired_pending_transitions_and_logs(tmp_path):
     _seed(journal, "expired-dec-1", past)
     _seed(journal, "future-dec-2", future, symbol="GBPUSD")
 
-    n = journal.hold_expired_pending()
+    held = journal.hold_expired_pending()
 
-    assert n == 1
+    assert held == ["expired-dec-1"]
     row = journal.query_one(
         "SELECT status, decided_by FROM signals WHERE decision_id='expired-dec-1'")
     assert row["status"] == "HOLD"
@@ -52,8 +52,8 @@ def test_hold_expired_pending_idempotent(tmp_path):
     past = (datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat()
     _seed(journal, "expired-dec-1", past)
 
-    assert journal.hold_expired_pending() == 1
-    assert journal.hold_expired_pending() == 0
+    assert journal.hold_expired_pending() == ["expired-dec-1"]
+    assert journal.hold_expired_pending() == []
 
 
 def test_hold_skips_non_pending_statuses(tmp_path):
@@ -61,7 +61,21 @@ def test_hold_skips_non_pending_statuses(tmp_path):
     past = (datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat()
     _seed(journal, "appr-dec-1", past, status="APPROVED")
 
-    assert journal.hold_expired_pending() == 0
+    assert journal.hold_expired_pending() == []
     row = journal.query_one(
         "SELECT status FROM signals WHERE decision_id='appr-dec-1'")
     assert row["status"] == "APPROVED"
+
+
+def test_executed_today_counts_only_today(tmp_path):
+    journal = Journal(tmp_path / "j.db")
+    # seed one EXECUTED today and one with an old decided_at
+    today = datetime.now(timezone.utc).isoformat()
+    old = "2020-01-01T00:00:00+00:00"
+    _seed(journal, "ex-1", today, symbol="EURUSD", status="EXECUTED")
+    journal.execute(
+        "UPDATE signals SET decided_at = ? WHERE decision_id='ex-1'", (today,))
+    _seed(journal, "ex-2", today, symbol="GBPUSD", status="EXECUTED")
+    journal.execute(
+        "UPDATE signals SET decided_at = ? WHERE decision_id='ex-2'", (old,))
+    assert journal.executed_today() == 1

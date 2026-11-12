@@ -241,6 +241,10 @@ class ScanCycle:
         """Adapt the live engine. Reads the gateway once per started cycle."""
         mode = getattr(getattr(engine, "config", None), "mode", "PAPER")
         journal = getattr(engine, "journal", None)
+        # LIVE-demo execution connector (Stage 7). When present, PENDING
+        # signals are registered as fingerprint-bound pending trades so a
+        # Telegram YES can be executed through the demo-gated path.
+        self._demo_connector = getattr(engine, "demo_connector", None)
 
         def read_market(symbols: list[str]) -> dict:
             return engine.gateway.snapshot(symbols)
@@ -1047,8 +1051,12 @@ class ScanCycle:
         This is the wiring from the scan cycle to the Telegram approval layer:
         a PENDING signal that passed the risk pre-check is presented to the
         human operator (YES/NO) via the bot. The trade id sent is the signal's
-        ``decision_id``, which is exactly what the YES/NO handlers enqueue as
-        ``APPROVE_SIGNAL``/``REJECT_SIGNAL`` params.
+        ``decision_id``, which is exactly what the YES/NO handlers use.
+
+        On the LIVE-demo path a ``demo_connector`` is present: the candidate is
+        registered as a fingerprint-bound pending trade so a Telegram YES can
+        execute through the demo-gated connector (the only sanctioned live
+        execution path). Otherwise a plain PendingTrade is used for the prompt.
 
         Fail-open: any error is journaled and never propagates. Returns True
         when the message was sent.
@@ -1059,8 +1067,25 @@ class ScanCycle:
                 PendingTrade,
                 send_approval_message,
             )
+            connector = getattr(self, "_demo_connector", None)
+            trade_id = decision_id
+            if connector is not None:
+                # Register a fingerprint-bound pending trade through the demo
+                # connector (risk re-evaluated against LIVE broker state).
+                if volume is None or stop_loss is None:
+                    return False
+                _, _, _, _ = connector.stage5_candidate_to_pending(
+                    symbol=symbol,
+                    side=direction,
+                    entry=entry,
+                    stop_loss=stop_loss,
+                    take_profit=take_profit,
+                    lot_size=volume,
+                    comment="stage5 scan",
+                    trade_id=decision_id,
+                )
             trade = PendingTrade(
-                trade_id=decision_id,
+                trade_id=trade_id,
                 symbol=symbol,
                 direction=direction,
                 entry=entry,

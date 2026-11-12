@@ -45,7 +45,12 @@ from engine.config import (
     read_mt5_credentials,
 )
 from engine.equity import EquityTracker, broker_today, validate_server_epoch
-from engine.executor import DemoExecutionBoundary, ExecutionRejected, build_executor
+from engine.executor import (
+    DemoExecutionBoundary,
+    ExecutionRejected,
+    LiveExecutor,
+    build_executor,
+)
 from engine.gateway import Gateway
 from engine.journal import Journal, resolve_db_path
 from engine.keys import keyring
@@ -119,6 +124,8 @@ class Engine:
     strategy: object | None = None
     #: Observational Kronos hook (callable or None). Never gates.
     kronos_hook: object | None = None
+    #: Stage 7 demo-only execution connector (LIVE demo). None otherwise.
+    demo_connector: object | None = None
     #: A repeating telemetry gap is journalled at most this often, in seconds.
     _telemetry_warn_every: float = 300.0
     #: reason -> monotonic time the reason was last journalled.
@@ -309,7 +316,19 @@ class Engine:
         return match.group(1)
 
     async def _handle_yes_approval(self, trade_id: str) -> None:
-        """Enqueue APPROVE_SIGNAL. The engine handler fills on PAPER."""
+        """Approve a signal. In LIVE demo, route through the demo connector;
+        otherwise enqueue APPROVE_SIGNAL (PAPER handler)."""
+        connector = getattr(self, "demo_connector", None)
+        if connector is not None:
+            try:
+                connector.approve_and_submit(trade_id)
+                return
+            except Exception as exc:  # noqa: BLE001 - journal + continue
+                self.journal.log_event(
+                    "telegram", f"demo approve failed for {trade_id}: {exc}",
+                    severity="ERROR", source="telegram",
+                    context={"trade_id": trade_id, "error": str(exc)})
+                return
         from engine.commands import COMMAND_APPROVE_SIGNAL
         import sqlite3
         try:
@@ -322,7 +341,20 @@ class Engine:
             return
 
     async def _handle_no_approval(self, trade_id: str) -> None:
-        """Enqueue REJECT_SIGNAL. The engine handler records the rejection."""
+        """Reject a signal. In LIVE demo, clear the pending trade via
+        process_no_approval; otherwise enqueue REJECT_SIGNAL."""
+        connector = getattr(self, "demo_connector", None)
+        if connector is not None:
+            try:
+                from engine.notifications.telegram_service import process_no_approval
+                await process_no_approval(trade_id, self.journal)
+                return
+            except Exception as exc:  # noqa: BLE001 - journal + continue
+                self.journal.log_event(
+                    "telegram", f"demo reject failed for {trade_id}: {exc}",
+                    severity="ERROR", source="telegram",
+                    context={"trade_id": trade_id, "error": str(exc)})
+                return
         from engine.commands import COMMAND_REJECT_SIGNAL
         import sqlite3
         try:
@@ -798,10 +830,41 @@ class Engine:
         self._write_telemetry()
         # Orchestrator "hold" enforcement: park PENDING signals past expiry
         # as HOLD so they stay reviewable instead of lingering or vanishing.
+        # When auto_execute_held is enabled (demo delegation), the held
+        # candidates are then queued for execution through the normal
+        # approval pipeline (risk gates + demo boundary still apply).
+        held_ids: list[str] = []
         try:
-            self.journal.hold_expired_pending()
+            held_ids = self.journal.hold_expired_pending()
         except Exception:  # noqa: BLE001 - fail-open, never blocks the loop
             pass
+        auto_execute = getattr(self.config, "auto_execute_held", False)
+        if auto_execute and held_ids:
+            max_day = int(getattr(self.config, "auto_execute_held_max_per_day", 10))
+            connector = getattr(self, "demo_connector", None)
+            try:
+                already = self.journal.executed_today()
+                budget = max(0, max_day - already)
+                for decision_id in held_ids[:budget]:
+                    if connector is not None:
+                        # LIVE demo: execute via the demo-gated connector.
+                        connector.approve_and_submit(decision_id)
+                    else:
+                        self.journal.enqueue_command(
+                            "APPROVE_SIGNAL",
+                            {"decision_id": decision_id, "source": "autohold"},
+                            dedupe_key=f"APPROVE_SIGNAL:{decision_id}",
+                        )
+                if len(held_ids) > budget:
+                    self.journal.log_event(
+                        "approval",
+                        f"auto-execute cap reached ({already}/{max_day}); "
+                        f"held {len(held_ids) - budget} candidate(s) parked",
+                        severity="WARNING", source="engine",
+                        context={"executed_today": already, "cap": max_day},
+                    )
+            except Exception:  # noqa: BLE001 - fail-open
+                pass
         # Scan stays inside the iteration, after the heartbeat, so a slow
         # cycle cannot skip the beat and a dedent cannot move it outside
         # the while that calls run_once. An approval command this iteration
@@ -1155,6 +1218,35 @@ def build_engine(*, config_path: Path | str | None = None,
                   kronos_hook=kronos_hook)
     from engine.signal_approval import ApprovalContext
     engine.commands.approval_ctx = lambda: ApprovalContext.from_engine(engine)
+
+    # Stage 7 demo-only execution connector. Built ONLY for LIVE demo (a
+    # LiveExecutor with a demo boundary); it is the sole sanctioned path that
+    # turns a human-approved candidate into a demo MT5 order.
+    if config.mode == "LIVE" and isinstance(executor, LiveExecutor) \
+            and executor.demo_boundary is not None:
+        from engine.demo_connector import DemoConnector
+        try:
+            engine.demo_connector = DemoConnector(
+                gateway=gateway,
+                journal=journal,
+                risk_engine=risk,
+                executor=executor,
+                state_machine=state_machine,
+                expected_fingerprint=Fingerprint(
+                    login=credentials["login"],
+                    server=credentials["server"],
+                ),
+            )
+            journal.log_event(
+                "engine", "demo connector armed (LIVE demo execution path)",
+                source="engine",
+                context={"mode": config.mode})
+        except Exception as exc:  # noqa: BLE001 - fail-closed: no connector
+            journal.log_event(
+                "engine", f"demo connector not armed: {exc}",
+                severity="WARNING", source="engine",
+                context={"mode": config.mode})
+            engine.demo_connector = None
     return engine
 
 

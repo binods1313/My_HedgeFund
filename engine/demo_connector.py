@@ -104,6 +104,7 @@ class DemoConnector:
         self, *, symbol: str, side: str, entry: float, stop_loss: float,
         take_profit: float | None, lot_size: float,
         comment: str = "stage5",
+        trade_id: str | None = None,
     ) -> tuple[str, OrderRequest, int, str]:
         """Turn a Stage5 candidate into a fingerprint-bound pending approval.
 
@@ -127,13 +128,14 @@ class DemoConnector:
             self._reject("risk gate rejected candidate: "
                          + "; ".join(decision.violations))
 
-        trade_id = _store_pending(
+        resolved_trade_id = _store_pending(
+            trade_id=trade_id or _new_trade_id(),
             symbol=symbol.upper(), side=side.upper(), entry=entry,
             stop_loss=stop_loss, take_profit=take_profit,
             lot_size=lot_size, risk_decision_id=decision_id,
             fingerprint=fingerprint, journal=self.journal,
         )
-        return trade_id, request, decision_id, fingerprint
+        return resolved_trade_id, request, decision_id, fingerprint
 
     # -- human approval (approve_first) -> demo submit --------------------
 
@@ -178,14 +180,14 @@ class DemoConnector:
 # Pending-trade helpers (delegates to the notification layer)
 # ---------------------------------------------------------------------------
 
-def _store_pending(*, symbol: str, side: str, entry: float,
+def _store_pending(*, trade_id: str, symbol: str, side: str, entry: float,
                    stop_loss: float, take_profit: float | None,
                    lot_size: float, risk_decision_id: int,
                    fingerprint: str, journal: Journal | None) -> str:
     from engine.notifications.telegram_service import (
         PendingTrade, store_pending_trade)
     trade = PendingTrade(
-        trade_id=_new_trade_id(),
+        trade_id=trade_id,
         symbol=symbol, direction=side, entry=entry,
         stop_loss=stop_loss, take_profit=take_profit or 0.0,
         lot_size=lot_size, confidence=0.0, rationale="stage5 candidate",

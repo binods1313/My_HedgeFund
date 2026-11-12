@@ -101,3 +101,83 @@ def test_telegram_failure_is_fail_open(tmp_path):
     assert mock_send.called
     row = journal.query_one("SELECT status FROM signals WHERE symbol='EURUSD'")
     assert row["status"] == "PENDING"
+
+
+def test_demo_connector_registers_fingerprint_bound_pending(tmp_path):
+    """When the engine exposes a demo connector, a PENDING signal is
+    registered as a fingerprint-bound pending trade (stage5) before the
+    Telegram prompt is sent — so a YES can execute through the demo gate."""
+    from engine.account_guard import Fingerprint
+    from engine.demo_connector import DemoConnector
+    from engine.equity import EquityTracker
+    from engine.executor import LiveExecutor
+    from engine.risk import RiskEngine, RiskLimits
+    from engine.gateway import OrderOutcome, OrderResult, Resolution
+    from types import SimpleNamespace as NS
+
+    journal = Journal(tmp_path / "wiring.db")
+
+    class FakeGateway:
+        trade_mode = 0
+        login = 123
+        server = "Demo"
+        currency = "USD"
+        positions = []
+        spread_points = 2
+        sent = []
+        def account_info(self):
+            return NS(login=self.login, server=self.server, currency=self.currency,
+                      trade_mode=self.trade_mode, equity=9900.0)
+        def symbol_info(self, symbol):
+            return NS(point=0.00001, trade_tick_value=1.0, trade_tick_size=0.00001)
+        def symbol_info_tick(self, symbol):
+            return NS(bid=1.08098, ask=1.0810)
+        def positions_get_for_risk(self):
+            return self.positions
+        def send_order(self, payload):
+            self.sent.append(payload)
+            return OrderResult(OrderOutcome.EXECUTED, Resolution.PROCEED, ticket=9001)
+        def close_position(self, ticket):
+            return OrderResult(OrderOutcome.EXECUTED, Resolution.PROCEED, ticket=ticket)
+
+    expected = Fingerprint(login=123, server="Demo", currency="USD")
+    gw = FakeGateway()
+    EquityTracker(journal).observe(10000.0)
+    risk = RiskEngine(journal=journal, limits=RiskLimits())
+    from engine.executor import DemoExecutionBoundary
+    executor = LiveExecutor(journal=journal, gateway=gw, live_confirmed=True,
+                            demo_boundary=DemoExecutionBoundary(expected, gw))
+    connector = DemoConnector(
+        gateway=gw, journal=journal, risk_engine=risk, executor=executor,
+        state_machine=NS(state="IDLE"), expected_fingerprint=expected)
+
+    view = {"market_open": True, "stale": False,
+            "bar_ts": STAMP, "trade_mode": 4,
+            "bid": 1.0810, "ask": 1.0812}
+    read_history = MagicMock(return_value=make_df())
+    evaluate_strategy = MagicMock(return_value=make_signal())
+    build_order_intent = MagicMock(return_value=(0.1, "", []))
+
+    scanner = ScanCycle(symbols=["EURUSD"], interval_seconds=0,
+                        broker_offset_seconds=0)
+    scanner._demo_connector = connector
+
+    with patch("engine.notifications.telegram_service.send_approval_message",
+               new=AsyncMock(return_value=True)) as mock_send:
+        scanner.run(
+            state=make_state(journal),
+            journal=journal,
+            read_market=lambda symbols: {"symbols": {"EURUSD": view}},
+            mode="LIVE",
+            read_history=read_history,
+            evaluate_strategy=evaluate_strategy,
+            build_order_intent=build_order_intent,
+            utc_now_epoch=float(BAR_TS),
+        )
+    assert mock_send.called
+    row = journal.query_one(
+        "SELECT decision_id FROM signals WHERE symbol='EURUSD' AND status='PENDING'")
+    assert row is not None
+    # The pending trade was registered under the decision id via the connector.
+    from engine.notifications.telegram_service import get_pending_trade
+    assert get_pending_trade(row["decision_id"]) is not None
