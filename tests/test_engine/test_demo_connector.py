@@ -273,3 +273,43 @@ def test_live_drift_beyond_tolerance_refused(journal):
     with pytest.raises((DemoConnectorError, ExecutionRejected, RiskConfigError)):
         candidate(connector, entry=1.10, stop_loss=1.09, take_profit=1.11)
     assert gw.sent == []
+
+
+# 14. Restart recovery: pending trade is rehydrated from the journal -------
+def test_approve_restores_pending_trade_after_restart(journal, gateway):
+    # First "process" registers the pending trade (populates the cache).
+    risk = RiskEngine(journal=journal, limits=RiskLimits())
+    executor = LiveExecutor(journal=journal, gateway=gateway, live_confirmed=True,
+                            demo_boundary=_boundary(gateway))
+    connector = DemoConnector(gateway=gateway, journal=journal, risk_engine=risk,
+                              executor=executor,
+                              state_machine=SimpleNamespace(state="IDLE"),
+                              expected_fingerprint=EXPECTED)
+    trade_id, _, _, _ = candidate(connector, trade_id="dec-restore-1")
+    # In production the scan also writes the signals row with the same
+    # decision_id, the journal source for restart recovery. Mirror that:
+    journal.execute(
+        "INSERT INTO signals (symbol, direction, score, bar_ts, ts, "
+        "decision_id, status, strategy, timeframe, entry_price, stop_loss, "
+        "take_profit, volume, expires_at, blocks_json, is_test, strategy_version) "
+        "VALUES ('EURUSD', 'BUY', 1.0, 1_750_000_000, "
+        "'2026-11-04T10:00:00+00:00', ?, 'PENDING', 'confluence', 'M15', "
+        "1.10, 1.09, 1.11, 0.01, "
+        "'2026-11-04T10:15:00+00:00', '{}', 0, '1.0.0')",
+        (trade_id,))
+    # Simulate a process restart: clear the in-memory pending cache.
+    from engine.notifications import telegram_service as svc
+    # A fresh connector object models the new process; the journal (and the
+    # signal row) still holds the candidate. We call approve_and_submit
+    # directly on a NEW connector whose cache is empty.
+    connector2 = DemoConnector(gateway=gateway, journal=journal, risk_engine=risk,
+                               executor=executor,
+                               state_machine=SimpleNamespace(state="IDLE"),
+                               expected_fingerprint=EXPECTED)
+    from engine.notifications.telegram_service import cleanup_pending_trades
+    cleanup_pending_trades()
+    assert svc.pending_trade_count() == 0
+    out = connector2.approve_and_submit(trade_id)
+    assert out["status"] == "executed"
+    assert gateway.sent and gateway.sent[0]["symbol"] == "EURUSD"
+    assert [row["ticket"] for row in journal.positions()] == [9001]

@@ -139,6 +139,58 @@ class DemoConnector:
 
     # -- human approval (approve_first) -> demo submit --------------------
 
+    def _restore_pending_from_journal(self, trade_id: str):
+        """Rebuild a pending trade from the signals journal after a restart.
+
+        The in-memory pending-trade cache is process-local; after an engine
+        restart it is empty, so a Telegram YES for a signal written by the
+        previous process would otherwise fail with "no such pending trade".
+        This reconstructs the PendingTrade from the signal row and its
+        fingerprint-bound risk decision.
+        """
+        from engine.notifications.telegram_service import (
+            PendingTrade, store_pending_trade)
+        from engine.executor import order_fingerprint
+
+        row = self.journal.query_one(
+            "SELECT * FROM signals WHERE decision_id = ? "
+            "AND status IN ('PENDING', 'HOLD')",
+            (trade_id,))
+        if row is None:
+            return None
+        try:
+            request = self.executor.prepare_order(
+                row["symbol"], row["direction"], float(row["volume"]),
+                float(row["stop_loss"]),
+                float(row["take_profit"]) if row["take_profit"] else None,
+                comment="restored", entry=float(row["entry_price"]))
+        except Exception:  # noqa: BLE001
+            return None
+        fingerprint = order_fingerprint(request)
+        rd = self.journal.query_one(
+            "SELECT id FROM risk_decisions WHERE order_fingerprint = ? "
+            "ORDER BY id DESC LIMIT 1",
+            (fingerprint,))
+        risk_decision_id = int(rd["id"]) if rd else None
+        trade = PendingTrade(
+            trade_id=trade_id,
+            symbol=row["symbol"],
+            direction=row["direction"],
+            entry=float(row["entry_price"]),
+            stop_loss=float(row["stop_loss"]),
+            take_profit=float(row["take_profit"]) if row["take_profit"] else 0.0,
+            lot_size=float(row["volume"]),
+            confidence=0.0,
+            rationale="restored from journal",
+            risk_decision_id=risk_decision_id,
+            fingerprint=fingerprint,
+        )
+        try:
+            store_pending_trade(trade, self.journal)
+        except Exception:  # noqa: BLE001
+            return None
+        return trade
+
     def approve_and_submit(self, trade_id: str) -> dict:
         """Approve a pending demo candidate and submit through the demo gate.
 
@@ -151,6 +203,9 @@ class DemoConnector:
             get_pending_trade, process_yes_approval)
 
         trade = get_pending_trade(trade_id)
+        if trade is None:
+            # Restart recovery: rehydrate from the journal before failing.
+            trade = self._restore_pending_from_journal(trade_id)
         if trade is None:
             self._reject("no such pending trade")
         assert trade is not None  # for type checkers
