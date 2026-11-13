@@ -294,10 +294,13 @@ class FakeMT5:
         ticket = self._next_ticket
         # A real broker reflects the fill immediately.
         if "position" not in request:
+            req_type = request.get("type")
+            if isinstance(req_type, str):
+                req_type = 0 if req_type == "BUY" else 1
             self.add_position(FakePosition(
                 ticket=ticket,
                 symbol=request.get("symbol", "EURUSD"),
-                type_=0 if request.get("type") == "BUY" else 1,
+                type_=0 if req_type == 0 else 1,
                 volume=request.get("volume", 0.01),
                 price_open=1.10000,
                 magic=request.get("magic", 100100),

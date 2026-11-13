@@ -472,7 +472,38 @@ class Gateway:
             raise ExecutionRejected("DEMO boundary: engine state blocks orders")
         mt5 = self._mt5_or_raise()
         DemoExecutionBoundary(boundary.expected_fingerprint, mt5).verify()
-        return mt5.order_send(request)
+
+        # Normalize the engine's logical order payload into a valid MT5
+        # order_send request. MT5 returns None for requests missing `action`
+        # or carrying a string `type`, which the gateway then misreads as a
+        # timeout. Wiring fix: build the full MT5 request here, on the owner
+        # thread, so order_send always receives a well-formed request.
+        req = dict(request)
+        action = req.get("action")
+        if action is None:
+            req["action"] = mt5.TRADE_ACTION_DEAL
+        side = req.get("type")
+        if isinstance(side, str):
+            side = side.strip().upper()
+            if side == "BUY":
+                req["type"] = mt5.ORDER_TYPE_BUY
+            elif side == "SELL":
+                req["type"] = mt5.ORDER_TYPE_SELL
+            else:
+                raise ExecutionRejected(f"unknown order side: {side}")
+        req.setdefault("deviation", 25)
+        req.setdefault("type_time", mt5.ORDER_TIME_GTC)
+        if "type_filling" not in req:
+            filling = mt5.ORDER_FILLING_IOC
+            symbol = req.get("symbol")
+            try:
+                info = mt5.symbol_info(symbol) if symbol else None
+                if info is not None and (info.filling_mode & 1):
+                    filling = mt5.ORDER_FILLING_FOK
+            except Exception:  # noqa: BLE001 - filling is optional
+                filling = mt5.ORDER_FILLING_IOC
+            req["type_filling"] = filling
+        return mt5.order_send(req)
 
     def send_order(self, request: dict) -> OrderResult:
         """Submit an order, reconciling if the call times out.

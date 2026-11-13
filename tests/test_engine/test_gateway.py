@@ -810,3 +810,60 @@ class TestClosePosition:
 def threading_ident() -> int:
     import threading
     return threading.get_ident()
+
+
+class TestOrderSendNormalization:
+    """The engine submits logical orders (string side, no MT5 'action').
+    The gateway must normalize them into a well-formed order_send request,
+    otherwise MT5 returns None and the order is misread as a timeout.
+    """
+
+    def _captured_send(self, mt5):
+        for name, req in mt5.calls:
+            if name == "order_send":
+                return req
+        return None
+
+    def test_string_side_is_normalized_to_mt5_enum(self, journal):
+        mt5 = FakeMT5()
+        gw = make_gateway(mt5, journal)
+        try:
+            result = gw.send_order({
+                "symbol": "EURUSD",
+                "volume": 0.01,
+                "type": "SELL",      # engine passes a string side
+                "price": 1.10000,
+                "sl": 1.10500,
+                "tp": 1.09000,
+                "comment": "tg:test",
+                "magic": 100100,
+            })
+            assert result.ok is True
+            req = self._captured_send(mt5)
+            assert req is not None, "order_send must have been invoked"
+            assert req["action"] == FakeMT5.TRADE_ACTION_DEAL, (
+                "MT5 order_send requires an 'action'; missing it makes MT5 "
+                "return None and the gateway misreads it as a timeout"
+            )
+            assert req["type"] == FakeMT5.ORDER_TYPE_SELL, (
+                "string side must be converted to the MT5 enum"
+            )
+            assert req["deviation"] >= 0
+            assert "type_time" in req
+            assert "type_filling" in req
+        finally:
+            gw.stop()
+
+    def test_buy_string_side_becomes_order_type_buy(self, journal):
+        mt5 = FakeMT5()
+        gw = make_gateway(mt5, journal)
+        try:
+            gw.send_order({
+                "symbol": "EURUSD", "volume": 0.01, "type": "BUY",
+                "price": 1.10000, "sl": 1.09500, "tp": 1.11000,
+                "comment": "test", "magic": 100100,
+            })
+            req = self._captured_send(mt5)
+            assert req["type"] == FakeMT5.ORDER_TYPE_BUY
+        finally:
+            gw.stop()
