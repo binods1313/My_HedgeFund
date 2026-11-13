@@ -214,9 +214,9 @@ class DemoConnector:
         if trade.fingerprint and order_fingerprint_stale(trade):
             self._reject("pending order fingerprint is stale")
 
-        out = asyncio.run(process_yes_approval(
+        out = process_yes_approval(
             trade_id, self.executor, self.journal, self.gateway,
-            self.risk_engine))
+            self.risk_engine)
         if out == "executed":
             return {"status": "executed", "trade_id": trade_id}
         if out == "already_processed":

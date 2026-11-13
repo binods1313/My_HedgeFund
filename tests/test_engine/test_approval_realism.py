@@ -324,8 +324,8 @@ def test_telegram_exact_order_approval_is_journal_bound(tmp_path, monkeypatch):
     trade = next(iter(telegram._pending_trades.values()))
     message = telegram._build_approval_message(trade)
     assert "Volume:" in message
-    assert asyncio.run(flow.process_yes(trade.trade_id)) == "executed"
-    assert asyncio.run(flow.process_yes(trade.trade_id)) == "already_processed"
+    assert flow.process_yes(trade.trade_id) == "executed"
+    assert flow.process_yes(trade.trade_id) == "already_processed"
     row = journal.query_one(
         "SELECT h.consumed_at, r.approved, r.order_fingerprint "
         "FROM human_approvals h JOIN risk_decisions r ON r.id=h.risk_decision_id "

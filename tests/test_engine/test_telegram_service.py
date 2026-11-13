@@ -105,8 +105,8 @@ def test_build_approval_message_escapes_chars_that_appear():
 def test_handle_approval_message_rejects_unauthorized_chat():
     import engine.notifications.telegram_service as svc
     svc._chat_id = 12345
-    assert asyncio.run(handle_approval_message("YES T1", 99999)) == "unauthorized"
-    assert asyncio.run(handle_approval_message("NO T1", 99999)) == "unauthorized"
+    assert handle_approval_message("YES T1", 99999) == "unauthorized"
+    assert handle_approval_message("NO T1", 99999) == "unauthorized"
 
 
 # ---------------------------------------------------------------------------
@@ -137,11 +137,11 @@ def test_unbound_yes_fails_closed_and_cannot_be_retried(monkeypatch):
     )
     from engine.risk import RiskEngine
     risk = RiskEngine()
-    result1 = asyncio.run(process_yes_approval("T2", FakeExecutor(),
-                                               gateway=gateway, risk_engine=risk))
+    result1 = process_yes_approval("T2", FakeExecutor(),
+                                   gateway=gateway, risk_engine=risk)
     assert result1 == "executor_error"
 
-    result2 = asyncio.run(process_yes_approval("T2", FakeExecutor()))
+    result2 = process_yes_approval("T2", FakeExecutor())
     assert result2 == "already_processed"
 
 
@@ -166,7 +166,7 @@ def test_no_cancels_and_journals(monkeypatch):
     )
     store_pending_trade(trade, journal=FakeJournal())
 
-    result = asyncio.run(process_no_approval("T3", journal=FakeJournal()))
+    result = process_no_approval("T3", journal=FakeJournal())
     assert result == "cancelled"
     assert get_pending_trade("T3") is None
     assert len(journal_events) >= 1

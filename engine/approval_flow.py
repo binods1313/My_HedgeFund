@@ -250,21 +250,21 @@ class ApprovalFlow:
         logger.info("Signal pending Telegram approval: %s", trade_id)
         return trade_id
 
-    async def process_yes(self, trade_id: str, executor=None,
-                          journal=None) -> str:
+    def process_yes(self, trade_id: str, executor=None,
+                    journal=None) -> str:
         """Forward a YES to the executor via the approval flow."""
 
         journal = journal or self.journal
         if executor is None:
             executor = self.executor
 
-        return await process_yes_approval(trade_id, executor, journal,
-                                          self.gateway, self.risk_engine)
+        return process_yes_approval(trade_id, executor, journal,
+                                    self.gateway, self.risk_engine)
 
-    async def process_no(self, trade_id: str) -> str:
+    def process_no(self, trade_id: str) -> str:
         """Forward a NO to cancel the pending trade."""
 
-        return await process_no_approval(trade_id, self.journal)
+        return process_no_approval(trade_id, self.journal)
 
 
 # ---------------------------------------------------------------------

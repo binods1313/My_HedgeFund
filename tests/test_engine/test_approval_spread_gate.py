@@ -105,10 +105,10 @@ def test_yes_resamples_spread_and_blocks_missing_or_wide(monkeypatch, tmp_path, 
     telegram.store_pending_trade(trade)
     calls = []
     executor = SimpleNamespace(submit=lambda *args: calls.append(args))
-    result = asyncio.run(telegram.process_yes_approval(
+    result = telegram.process_yes_approval(
         trade.trade_id, executor, journal=journal, gateway=Gateway(tick, point),
         risk_engine=RiskEngine(journal=journal),
-    ))
+    )
     assert result != "executed"
     assert calls == []
     assert journal.query_one("SELECT COUNT(*) AS n FROM human_approvals")["n"] == 0

@@ -250,7 +250,7 @@ class Engine:
 
         def on_message(text: str, from_chat_id: int) -> None:
             try:
-                asyncio.run(self._handle_telegram_message(text, from_chat_id))
+                self._handle_telegram_message(text, from_chat_id)
             except Exception as exc:  # noqa: BLE001 - never kill the poller
                 logger.error("telegram message handling failed: %s", exc)
 
@@ -263,7 +263,7 @@ class Engine:
         self._telegram_poll_thread.start()
         logger.info("Telegram polling started (thread)")
 
-    async def _handle_telegram_message(self, text: str, from_chat_id: int) -> None:
+    def _handle_telegram_message(self, text: str, from_chat_id: int) -> None:
         """Process an incoming telegram message.
 
         Routes YES/NO/HOLD to the executor / cancellation logic. The reply
@@ -271,7 +271,7 @@ class Engine:
         (short code), resolved via ``_resolve_decision_id``.
         """
 
-        result = await handle_approval_message(text, from_chat_id)
+        result = handle_approval_message(text, from_chat_id)
         if result == "unauthorized":
             # Do not answer - ignore unauthorized users entirely.
             return
@@ -287,11 +287,11 @@ class Engine:
             return
 
         if result == "approved":
-            await self._handle_yes_approval(trade_id)
+            self._handle_yes_approval(trade_id)
         elif result == "rejected":
-            await self._handle_no_approval(trade_id)
+            self._handle_no_approval(trade_id)
         elif result == "held":
-            await self._handle_hold_approval(trade_id)
+            self._handle_hold_approval(trade_id)
 
     def _resolve_decision_id(self, reply_ref: str) -> str | None:
         """Resolve a reply token to a full decision id.
@@ -334,7 +334,7 @@ class Engine:
             return None
         return match.group(1)
 
-    async def _handle_yes_approval(self, trade_id: str) -> None:
+    def _handle_yes_approval(self, trade_id: str) -> None:
         """Approve a signal. In LIVE demo, route through the demo connector;
         otherwise enqueue APPROVE_SIGNAL (PAPER handler)."""
         connector = getattr(self, "demo_connector", None)
@@ -359,14 +359,14 @@ class Engine:
         except sqlite3.IntegrityError:
             return
 
-    async def _handle_no_approval(self, trade_id: str) -> None:
+    def _handle_no_approval(self, trade_id: str) -> None:
         """Reject a signal. In LIVE demo, clear the pending trade via
         process_no_approval; otherwise enqueue REJECT_SIGNAL."""
         connector = getattr(self, "demo_connector", None)
         if connector is not None:
             try:
                 from engine.notifications.telegram_service import process_no_approval
-                await process_no_approval(trade_id, self.journal)
+                process_no_approval(trade_id, self.journal)
                 return
             except Exception as exc:  # noqa: BLE001 - journal + continue
                 self.journal.log_event(
@@ -385,7 +385,7 @@ class Engine:
         except sqlite3.IntegrityError:
             return
 
-    async def _handle_hold_approval(self, trade_id: str) -> None:
+    def _handle_hold_approval(self, trade_id: str) -> None:
         """Enqueue HOLD_SIGNAL. The engine handler parks the candidate."""
         from engine.commands import COMMAND_HOLD_SIGNAL
         import sqlite3

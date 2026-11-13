@@ -345,7 +345,7 @@ async def send_approval_message(trade: PendingTrade,
 # Approval / Rejection handlers
 # ---------------------------------------------------------------------------
 
-async def handle_approval_message(text: str, from_chat_id: int) -> str:
+def handle_approval_message(text: str, from_chat_id: int) -> str:
     """Process an incoming Telegram message.
 
     Looks for patterns ``YES <trade_id>`` or ``NO <trade_id>``.
@@ -389,8 +389,8 @@ async def handle_approval_message(text: str, from_chat_id: int) -> str:
 # Execution forwarding (Telegram does NOT execute directly)
 # ---------------------------------------------------------------------------
 
-async def process_yes_approval(trade_id: str, executor, journal: Journal | None = None,
-                               gateway=None, risk_engine=None) -> str:
+def process_yes_approval(trade_id: str, executor, journal: Journal | None = None,
+                         gateway=None, risk_engine=None) -> str:
     """Process a YES approval.
 
     Verifies the trade exists and is not already processed, forwards the
@@ -487,7 +487,7 @@ async def process_yes_approval(trade_id: str, executor, journal: Journal | None 
     return "executor_error"
 
 
-async def process_no_approval(trade_id: str, journal: Journal | None = None) -> str:
+def process_no_approval(trade_id: str, journal: Journal | None = None) -> str:
     """Process a NO cancellation.
 
     Returns one of:

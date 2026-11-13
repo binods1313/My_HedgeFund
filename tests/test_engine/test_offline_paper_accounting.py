@@ -46,7 +46,7 @@ def test_offline_paper_approval_and_equity(tmp_path, monkeypatch):
         take_profit=1.11, lot_size=0.1, rationale="test"))
     assert result == "pending_approval"
     trade = next(iter(telegram_service._pending_trades.values()))
-    assert asyncio.run(flow.process_yes(trade.trade_id)) == "executed"
+    assert flow.process_yes(trade.trade_id) == "executed"
     assert spreads == [12, 12]
     row = journal.query_one(
         "SELECT equity, balance, paper_only FROM equity_snapshots ORDER BY id DESC")
@@ -318,8 +318,8 @@ def test_live_approval_without_gateway_fails_closed(tmp_path, monkeypatch):
         confidence=80, rationale="test", risk_decision_id=decision_id,
         fingerprint=fingerprint)
     telegram_service.store_pending_trade(trade)
-    assert asyncio.run(telegram_service.process_yes_approval(
-        trade.trade_id, executor, journal=journal, gateway=None, risk_engine=risk)) != "executed"
+    assert telegram_service.process_yes_approval(
+        trade.trade_id, executor, journal=journal, gateway=None, risk_engine=risk) != "executed"
     assert calls == []
     journal.close()
 
