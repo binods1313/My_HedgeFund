@@ -27,7 +27,7 @@ Autonomy in the strict sense (no human) is **by design blocked** until validatio
 | G-3 | **Telegram approval round-trip proven on a REAL new candidate** (as opposed to the E2E send test) | LOW | hours (wait for next 5/5) | send path proven; awaiting first end-to-end YES → execution |
 | G-4 | **MT5 execution path in demo** | LOW | DONE — demo connector wired & armed | candidate → fingerprint-bound pending trade → Telegram YES/NO via connector → LiveExecutor.submit (demo boundary); auto-execute-of-held gated (cap 10/day) |
 | G-5 | Host → VPS migration | LOW | 1–2 days after purchase | **Not needed yet** — see §4 |
-| G-6 | Dashboard 8502 stale duplicate cleanup | LOW | trivial | orphaned streamlit PID 22664 |
+| G-6 | Dashboard 8502 stale duplicate cleanup | LOW | done (user killed) | only 8503 remains — one dashboard |
 | G-7 | AC-9 worker-identity tests only run under restricted SID | LOW | 0 (environmental) | pre-existing; not a trading blocker |
 | G-8 | Brain-module tests failing (pre-existing dirty worktree) | LOW | need cleanup | unrelated to trading path |
 
