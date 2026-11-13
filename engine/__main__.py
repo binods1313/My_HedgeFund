@@ -24,6 +24,7 @@ import logging
 import shutil
 import signal
 import sys
+import threading
 import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -61,6 +62,7 @@ from engine.notifications import (
     handle_approval_message,
     init_telegram,
     poll_updates,
+    poll_updates_sync,
     process_no_approval,
     process_yes_approval,
     stop_telegram_polling,
@@ -116,7 +118,7 @@ class Engine:
     _running: bool = True
     _epoch_cache: int | None = None
     _telegram_initialized: bool = False
-    _telegram_poll_task = None
+    _telegram_poll_thread = None
     _telegram_stop_event = None
     #: Stage 1 scanner. None in tests that construct an Engine by hand.
     scanner: object | None = None
@@ -232,17 +234,34 @@ class Engine:
 
     # -- telegram approval layer -----------------------------------------
 
-    async def _start_telegram_polling(self) -> None:
-        """Start the telegram approval message poll loop."""
+    def _start_telegram_polling(self) -> None:
+        """Start the telegram approval message poll loop in a background thread.
+
+        The poll loop is synchronous (``poll_updates_sync``) so it survives
+        as a daemon thread. The earlier async approach ran inside
+        ``asyncio.run(...)``, which closed the event loop after startup and
+        silently cancelled the poll task — the engine never read Telegram
+        replies. Each incoming message is handled in its own short-lived
+        event loop, so async helpers (handle_approval_message, demo submit)
+        keep working without conflicting with the thread's loop.
+        """
 
         self._telegram_stop_event = asyncio.Event()
 
-        async def handler(text: str, from_chat_id: int) -> None:
-            await self._handle_telegram_message(text, from_chat_id)
+        def on_message(text: str, from_chat_id: int) -> None:
+            try:
+                asyncio.run(self._handle_telegram_message(text, from_chat_id))
+            except Exception as exc:  # noqa: BLE001 - never kill the poller
+                logger.error("telegram message handling failed: %s", exc)
 
-        self._telegram_poll_task = asyncio.create_task(
-            poll_updates(self._telegram_stop_event, handler))
-        logger.info("Telegram polling started")
+        self._telegram_poll_thread = threading.Thread(
+            target=poll_updates_sync,
+            args=(self._telegram_stop_event, on_message),
+            name="telegram-poll",
+            daemon=True,
+        )
+        self._telegram_poll_thread.start()
+        logger.info("Telegram polling started (thread)")
 
     async def _handle_telegram_message(self, text: str, from_chat_id: int) -> None:
         """Process an incoming telegram message.
@@ -382,18 +401,15 @@ class Engine:
     # -- shutdown ----------------------------------------------------------
 
     def _stop_telegram_polling(self) -> None:
-        """Stop the telegram polling loop (cooperative)."""
+        """Stop the telegram polling thread (cooperative)."""
 
         if self._telegram_stop_event is None:
             return
         stop_telegram_polling(self._telegram_stop_event)
-        if self._telegram_poll_task is not None:
-            self._telegram_poll_task.cancel()
-            try:
-                self._telegram_poll_task = None
-                logger.info("Telegram polling stopped")
-            except Exception:  # noqa: BLE001 - shutdown must not raise
-                pass
+        if self._telegram_poll_thread is not None:
+            self._telegram_poll_thread.join(timeout=2.0)
+            self._telegram_poll_thread = None
+            logger.info("Telegram polling stopped")
 
     # -- telemetry -------------------------------------------------------
 
@@ -893,7 +909,7 @@ class Engine:
 
         if self._telegram_initialized:
             try:
-                asyncio.run(self._start_telegram_polling())
+                self._start_telegram_polling()
             except Exception:  # noqa: BLE001 - telegram must not block startup
                 self._telegram_initialized = False
 

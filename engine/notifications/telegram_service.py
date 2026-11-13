@@ -19,6 +19,7 @@ import asyncio
 import logging
 import os
 import re
+import time
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Dict, Optional, Callable, Awaitable
@@ -564,6 +565,40 @@ async def poll_updates(stop_event: asyncio.Event,
         except Exception as exc:  # pylint: disable=broad-except
             logger.error("Error in Telegram poll loop: %s", exc)
             await asyncio.sleep(_poll_interval)
+
+
+def poll_updates_sync(stop_event: asyncio.Event,
+                      update_handler: Callable[[str, int], None]) -> None:
+    """Synchronous long-poll Telegram updates until stop_event is set.
+
+    This runs in a dedicated background thread (not an event loop), so the
+    engine's poll loop survives: the earlier asyncio approach created its
+    task inside ``asyncio.run(...)``, which closed the loop and silently
+    cancelled the poll task — the engine never actually read Telegram
+    replies. update_handler is called synchronously per message.
+    """
+
+    if _bot is None:
+        return
+
+    while not stop_event.is_set():
+        try:
+            updates = _bot.get_updates(offset=0, timeout=10)
+            for update in updates:
+                message = update.get("message")
+                if message is None:
+                    continue
+                chat_id = (
+                    message.get("from", {}).get("id")
+                    if message.get("from")
+                    else None
+                )
+                text = message.get("text")
+                if chat_id and text:
+                    update_handler(text, chat_id)
+        except Exception as exc:  # pylint: disable=broad-except
+            logger.error("Error in Telegram poll loop: %s", exc)
+        time.sleep(_poll_interval)
 
 
 # ---------------------------------------------------------------------------
