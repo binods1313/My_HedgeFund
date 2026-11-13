@@ -24,7 +24,7 @@ Autonomy in the strict sense (no human) is **by design blocked** until validatio
 |---|---|---|---|---|
 | G-1 | **Live-capital authorization** | HIGH (regulatory/financial) | n/a (decision) | Only founder can approve; requires validation evidence first |
 | G-2 | **Validation evidence: 50/100/200 approved demo trades** | MEDIUM | weeks (market-dependent) | ~7.5 candidates/day projected; approval flow now live |
-| G-3 | **Telegram approval round-trip proven on a REAL new candidate** (as opposed to the E2E send test) | LOW | hours (wait for next 5/5) | send path proven; awaiting first end-to-end YES → execution |
+| G-3 | **Telegram approval round-trip proven on a REAL new candidate** (as opposed to the E2E send test) | LOW | in progress | send path proven; poll thread + sync handlers + restart recovery all fixed (16b41d0, 2121622); awaiting a fresh 5/5 candidate to execute |
 | G-4 | **MT5 execution path in demo** | LOW | DONE — demo connector wired & armed | candidate → fingerprint-bound pending trade → Telegram YES/NO via connector → LiveExecutor.submit (demo boundary); auto-execute-of-held gated (cap 10/day) |
 | G-5 | Host → VPS migration | LOW | 1–2 days after purchase | **Not needed yet** — see §4 |
 | G-6 | Dashboard 8502 stale duplicate cleanup | LOW | done (user killed) | only 8503 remains — one dashboard |
