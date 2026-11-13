@@ -581,10 +581,20 @@ def poll_updates_sync(stop_event: asyncio.Event,
     if _bot is None:
         return
 
+    offset = 0
+    seen: set[int] = set()
     while not stop_event.is_set():
         try:
-            updates = _bot.get_updates(offset=0, timeout=10)
+            updates = _bot.get_updates(offset=offset, timeout=10)
+            max_id = offset
             for update in updates:
+                uid = update.get("update_id")
+                if uid is None:
+                    continue
+                max_id = max(max_id, int(uid))
+                if uid in seen:
+                    continue
+                seen.add(uid)
                 message = update.get("message")
                 if message is None:
                     continue
@@ -596,6 +606,10 @@ def poll_updates_sync(stop_event: asyncio.Event,
                 text = message.get("text")
                 if chat_id and text:
                     update_handler(text, chat_id)
+            # Advance the confirm cursor: Telegram only forgets updates up to
+            # offset-1, so the next poll asks for the first unconfirmed one.
+            if max_id > offset:
+                offset = max_id + 1
         except Exception as exc:  # pylint: disable=broad-except
             logger.error("Error in Telegram poll loop: %s", exc)
         time.sleep(_poll_interval)
