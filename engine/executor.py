@@ -125,6 +125,11 @@ class DemoExecutionBoundary:
             raise ExecutionRejected("DEMO boundary: account fingerprint mismatch")
 
 
+# Tolerance (points) for live execution when the market has moved from the
+# signal's reference entry. Matches RiskLimits.max_entry_drift_points default.
+_ENTRY_DRIFT_POINTS = 30.0
+
+
 @dataclass(frozen=True)
 class OrderRequest:
     """A validated intent to trade. Constructed by prepare_order()."""
@@ -165,6 +170,13 @@ def order_fingerprint(request: OrderRequest) -> str:
     if request.sizing is not None:
         values += (request.sizing,)
     return hashlib.sha256("|".join(values).encode("utf-8")).hexdigest()
+
+
+def entry_drift_points(entry: float, price: float, point: float | None) -> float:
+    """Distance, in price points, between the reference entry and a live price."""
+    if not point:
+        return 0.0 if entry == price else float("inf")
+    return abs(float(price) - float(entry)) / float(point)
 
 
 @dataclass
@@ -766,8 +778,15 @@ class LiveExecutor(Executor):
         if tick is None:
             raise ExecutionRejected(f"no quote for {request.symbol}")
         price = tick.ask if request.side == "BUY" else tick.bid
-        if price != request.entry:
-            raise ExecutionRejected("order entry changed; fresh approval required")
+        try:
+            info = self.gateway.symbol_info(request.symbol)
+            point = getattr(info, "point", None)
+        except Exception:  # noqa: BLE001 - point optional
+            point = None
+        if request.entry is None or (
+                entry_drift_points(request.entry, price, point) > _ENTRY_DRIFT_POINTS):
+            raise ExecutionRejected(
+                "order entry drifted beyond tolerance; fresh approval required")
 
         payload = {
             "symbol": request.symbol,

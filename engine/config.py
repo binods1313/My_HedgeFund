@@ -88,6 +88,7 @@ class RiskLimits(StrictModel):
     max_open_trades_per_symbol: int = Field(default=2, gt=0)
     max_total_exposure_pct: float = Field(default=10.0, gt=0, le=100)
     default_max_spread_points: int = Field(default=30, gt=0)
+    max_entry_drift_points: int = Field(default=30, ge=0)
 
     @model_validator(mode="after")
     def _per_trade_within_total(self) -> "RiskLimits":

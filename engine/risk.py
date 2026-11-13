@@ -94,6 +94,11 @@ class RiskLimits:
     max_open_trades_per_symbol: int = 2
     max_total_exposure_pct: float = 10.0
     default_max_spread_points: int = 30
+    #: Tolerance (in price points) between a signal's reference entry and the
+    #: live market quote. Signals are generated on closed bars; by execution
+    #: time the market has moved. This allows execution at the live quote
+    #: while still refusing to chase a signal that has drifted too far.
+    max_entry_drift_points: int = 30
 
     def __post_init__(self):
         for name in ("risk_per_trade_pct", "daily_loss_limit_pct",
@@ -113,6 +118,9 @@ class RiskLimits:
         if self.default_max_spread_points < 0:
             raise RiskConfigError(
                 "default_max_spread_points must not be negative")
+        if self.max_entry_drift_points < 0:
+            raise RiskConfigError(
+                "max_entry_drift_points must not be negative")
         if self.risk_per_trade_pct > self.max_total_exposure_pct:
             raise RiskConfigError(
                 f"risk_per_trade_pct ({self.risk_per_trade_pct}) exceeds "
@@ -131,7 +139,7 @@ class RiskLimits:
         known = {
             "risk_per_trade_pct", "daily_loss_limit_pct", "max_drawdown_pct",
             "max_open_trades", "max_open_trades_per_symbol", "max_total_exposure_pct",
-            "default_max_spread_points",
+            "default_max_spread_points", "max_entry_drift_points",
         }
         unknown = set(raw) - known
         if unknown:
@@ -497,18 +505,33 @@ class RiskEngine:
                 raise RiskConfigError("approval requires a broker or offline PAPER account")
             spread = approval_spread_points(gateway, request.symbol, executor, self.limits)
             account = executor.paper_account.risk_state(self)
+            effective_entry = float(request.entry)
         else:
             info = gateway.symbol_info(request.symbol)
             tick = gateway.symbol_info_tick(request.symbol)
             spread = spread_points_from_quote(tick, getattr(info, "point", None))
             quote = tick.ask if request.side == "BUY" else tick.bid
-            if float(quote) != request.entry:
+            point = getattr(info, "point", None)
+            # The signal entry is a closed-bar reference; the live quote will
+            # differ. Allow execution at the live quote when the drift is
+            # within the configured tolerance — refuse to chase stale signals.
+            if point:
+                drift = abs(float(quote) - float(request.entry)) / float(point)
+                if drift > float(self.limits.max_entry_drift_points):
+                    raise RiskConfigError(
+                        f"order entry drifted {drift:g} points beyond the "
+                        f"{self.limits.max_entry_drift_points} point tolerance; "
+                        f"fresh approval required")
+            elif float(quote) != request.entry:
                 raise RiskConfigError("order entry changed; fresh approval required")
+            # Evaluate risk against the LIVE quote (the truthful executable
+            # price), not the stale reference entry.
+            effective_entry = float(quote)
             account = broker_account_state(
                 gateway, self.journal, self, request.symbol, equity_tracker=equity_tracker)
         intent = self.build_order_intent(
             symbol=request.symbol, side=request.side, volume=request.volume,
-            entry_price=request.entry, stop_loss=request.sl, spread_points=spread,
+            entry_price=effective_entry, stop_loss=request.sl, spread_points=spread,
         )
         decision = self.evaluate(intent, account)
         decision_id = self.journal.record_risk_decision(

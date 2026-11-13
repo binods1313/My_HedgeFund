@@ -10,7 +10,7 @@ from engine.equity import EquityTracker
 from engine.executor import ExecutionRejected, LiveExecutor
 from engine.gateway import OrderOutcome, OrderResult, Resolution
 from engine.journal import Journal
-from engine.risk import RiskEngine, RiskLimits
+from engine.risk import RiskConfigError, RiskEngine, RiskLimits
 
 
 EXPECTED = Fingerprint(login=123, server="Demo", currency="USD")
@@ -233,3 +233,43 @@ def test_fixed_trade_id_roundtrip(connector, journal, gateway):
     assert out["status"] == "executed"
     assert gateway.sent and gateway.sent[0]["symbol"] == "EURUSD"
     assert [row["ticket"] for row in journal.positions()] == [9001]
+
+
+# 12. Live quote drift within tolerance executes at the live price ----------
+def test_live_drift_within_tolerance_executes(journal):
+    # Signal entry 1.10; live ask 1.1015 = 150 points away (point 1e-5),
+    # within the default 30-point... no — use a gateway that reports a small
+    # controlled drift. point=1e-5, so 10 points = 0.0001.
+    gw = FakeGateway(spread_points=10)  # ask = 1.0999 + 10*1e-5
+    gw.symbol_info_tick = lambda symbol: SimpleNamespace(bid=1.1000, ask=1.1001)
+    risk = RiskEngine(journal=journal, limits=RiskLimits())
+    executor = LiveExecutor(journal=journal, gateway=gw, live_confirmed=True,
+                            demo_boundary=_boundary(gw))
+    connector = DemoConnector(gateway=gw, journal=journal, risk_engine=risk,
+                              executor=executor,
+                              state_machine=SimpleNamespace(state="IDLE"),
+                              expected_fingerprint=EXPECTED)
+    # entry 1.10, ask 1.1001 -> drift 10 points <= 30 tolerance
+    trade_id, _, _, _ = candidate(connector, entry=1.10,
+                                   stop_loss=1.09, take_profit=1.11)
+    out = connector.approve_and_submit(trade_id)
+    assert out["status"] == "executed"
+    assert gw.sent and gw.sent[0]["price"] == 1.1001
+    assert [row["ticket"] for row in journal.positions()] == [9001]
+
+
+# 13. Live quote drift beyond tolerance is refused --------------------------
+def test_live_drift_beyond_tolerance_refused(journal):
+    gw = FakeGateway(spread_points=10)
+    gw.symbol_info_tick = lambda symbol: SimpleNamespace(bid=1.1000, ask=1.1050)
+    risk = RiskEngine(journal=journal, limits=RiskLimits())  # 30-point tolerance
+    executor = LiveExecutor(journal=journal, gateway=gw, live_confirmed=True,
+                            demo_boundary=_boundary(gw))
+    connector = DemoConnector(gateway=gw, journal=journal, risk_engine=risk,
+                              executor=executor,
+                              state_machine=SimpleNamespace(state="IDLE"),
+                              expected_fingerprint=EXPECTED)
+    # entry 1.10 vs ask 1.1050 -> 500 points, far beyond 30
+    with pytest.raises((DemoConnectorError, ExecutionRejected, RiskConfigError)):
+        candidate(connector, entry=1.10, stop_loss=1.09, take_profit=1.11)
+    assert gw.sent == []
