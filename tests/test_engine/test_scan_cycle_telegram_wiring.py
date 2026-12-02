@@ -360,6 +360,50 @@ def test_timemachine_blocking_fail_open_never_raises(tmp_path):
     assert ctx.get("kind") in ("timemachine_ok", "timemachine_error")
 
 
+def test_signal_prices_rounded_to_symbol_digits(tmp_path):
+    """Signal rows store SL/TP rounded to the symbol's MT5 digits."""
+    journal = Journal(tmp_path / "tm_round.db")
+    view = {"market_open": True, "stale": False,
+            "bar_ts": STAMP, "trade_mode": 4,
+            "bid": 1.0810, "ask": 1.0812}
+
+    class UnroundedSignal(SimpleNamespace):
+        direction = "BUY"
+        price = 1.0810
+        stop_loss = 0.8484400000000001   # 5-digit symbol → 0.84844
+        take_profit = 1.0835000000000001  # → 1.08350
+        is_actionable = True
+        confidence = 80.0
+        blocks = []
+        strategy_version = "1.0.0"
+
+    scanner = ScanCycle(symbols=["EURUSD"], interval_seconds=0,
+                        broker_offset_seconds=0)
+    scanner._symbol_digits = {"EURUSD": 5}
+
+    with patch("engine.notifications.telegram_service.send_approval_message",
+               new=AsyncMock(return_value=True)):
+        scanner.run(
+            state=make_state(journal),
+            journal=journal,
+            read_market=lambda symbols: {"symbols": {"EURUSD": view}},
+            mode="PAPER",
+            read_history=MagicMock(return_value=make_df()),
+            evaluate_strategy=MagicMock(return_value=UnroundedSignal()),
+            build_order_intent=MagicMock(return_value=(0.1, "", [])),
+            utc_now_epoch=float(BAR_TS),
+            auto_execute_on_signal=True,
+            auto_execute_max_per_day=10,
+            timemachine_cfg=None,
+        )
+    sig = journal.query_one("SELECT entry_price, stop_loss, take_profit "
+                            "FROM signals WHERE symbol='EURUSD' ORDER BY id DESC LIMIT 1")
+    assert sig is not None
+    assert abs(float(sig["entry_price"]) - 1.0810) < 1e-9
+    assert float(sig["stop_loss"]) == 0.84844
+    assert float(sig["take_profit"]) == 1.08350
+
+
 # ---------------------------------------------------------------------------
 # Vector-style auto-execute (auto_execute_on_signal)
 # ---------------------------------------------------------------------------

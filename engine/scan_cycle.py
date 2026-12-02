@@ -238,6 +238,9 @@ class ScanCycle:
     #: Observational Kronos hook (callable or None). Called after a PENDING
     #: signal row is written; never gates or modifies anything.
     kronos_hook: Callable | None = None
+    #: Per-symbol MT5 digits for price rounding (filled by run_with_engine).
+    _symbol_digits: dict[str, int] = field(default_factory=dict)
+    _gateway: Any | None = None
 
     def run_with_engine(self, engine) -> ScanOutcome:
         """Adapt the live engine. Reads the gateway once per started cycle."""
@@ -287,6 +290,17 @@ class ScanCycle:
             }
         from engine.config import STRATEGY_VERSION
         _gateway = getattr(engine, "gateway", None)
+        self._gateway = _gateway
+        self._symbol_digits: dict[str, int] = {}
+        if _gateway is not None:
+            for _sym in getattr(self, "symbols", []) or []:
+                try:
+                    _info = _gateway.symbol_info(_sym)
+                    if _info is not None:
+                        self._symbol_digits[_sym] = int(
+                            getattr(_info, "digits", 5) or 5)
+                except Exception:  # noqa: BLE001
+                    continue
         if risk_engine is not None:
             def _resolve_volume_cap(symbol: str, volume_min: float | None) -> float | None:
                 """Return the per-symbol volume cap, or None if it cannot be resolved.
@@ -948,6 +962,9 @@ class ScanCycle:
             if score is None:
                 score = 0.0
             take_profit = getattr(signal, "take_profit", None)
+            entry_price = self._rounded_price(symbol, entry_price) or entry_price
+            stop_loss = self._rounded_price(symbol, stop_loss) or stop_loss
+            take_profit = self._rounded_price(symbol, take_profit) or take_profit
             self._write_signal_row(
                 journal, symbol, direction, signal, bar_ts,
                 stamp, decision_id, "PENDING",
@@ -985,6 +1002,11 @@ class ScanCycle:
             return 1
 
         # No risk pre-check callable — write PENDING without sizing.
+        entry_price = self._rounded_price(symbol, entry_price) or entry_price
+        stop_loss = self._rounded_price(symbol, self._derive_stop(signal, df)) \
+            or self._derive_stop(signal, df)
+        take_profit = self._rounded_price(
+            symbol, getattr(signal, "take_profit", None))
         self._write_signal_row(
             journal, symbol, direction, signal, bar_ts,
             stamp, decision_id, "PENDING",
@@ -1120,6 +1142,17 @@ class ScanCycle:
                     comment="stage5 scan",
                     trade_id=decision_id,
                 )
+            # Observational Time Machine: also fire on the human-approval
+            # (approve_first) path so verdicts are logged for every qualifying
+            # signal regardless of execution mode. Never blocks, fail-open.
+            if (stop_loss is not None and stop_loss > 0 and entry > 0):
+                self._fire_timemachine(
+                    journal,
+                    symbol=symbol, direction=direction, entry=entry,
+                    stop=stop_loss, target=take_profit,
+                    stamp=stamp, decision_id=decision_id,
+                )
+
             trade = PendingTrade(
                 trade_id=trade_id,
                 symbol=symbol,
@@ -1235,6 +1268,11 @@ class ScanCycle:
         and remain reviewable. Fail-open: any error is journaled and never
         propagates. Returns True when execution (or enqueue) proceeded.
         """
+        # Round to broker precision before any sizing/submission/display so
+        # float artifacts (e.g. 0.8484400000000001) never reach the broker.
+        entry = self._rounded_price(symbol, entry) or entry
+        stop_loss = self._rounded_price(symbol, stop_loss) or stop_loss
+        take_profit = self._rounded_price(symbol, take_profit) or take_profit
         try:
             max_day = max(0, int(getattr(self, "auto_execute_max_per_day", 10)))
             already = journal.executed_today()
@@ -1358,6 +1396,17 @@ class ScanCycle:
         if direction == "SELL":
             return view.get("bid")
         return None
+
+    def _rounded_price(self, symbol: str, value) -> float | None:
+        """Round a price to the symbol's MT5 digit precision."""
+        if value is None:
+            return None
+        try:
+            value = float(value)
+        except (TypeError, ValueError):
+            return None
+        digits = self._symbol_digits.get(symbol, 5)
+        return round(value, digits)
 
     @staticmethod
     def _derive_stop(signal: Any, df) -> float | None:
