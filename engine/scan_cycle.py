@@ -16,6 +16,8 @@ write nothing.
 """
 from __future__ import annotations
 
+import asyncio
+import threading
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -391,6 +393,7 @@ class ScanCycle:
                 _engine_config, "auto_execute_on_signal", False),
             auto_execute_max_per_day=getattr(
                 _engine_config, "auto_execute_on_signal_max_per_day", 10),
+            timemachine_cfg=getattr(_engine_config, "timemachine", None),
         )
 
     def run(
@@ -417,6 +420,7 @@ class ScanCycle:
         execution_mode: str = "approve_first",
         auto_execute_on_signal: bool = False,
         auto_execute_max_per_day: int = 10,
+        timemachine_cfg: Any | None = None,
         worker_exchange: Callable | None = None,
     ) -> ScanOutcome:
         """Attempt one cycle. Returns to IDLE if it entered SCANNING."""
@@ -428,6 +432,7 @@ class ScanCycle:
         ticked = False
         self.auto_execute_on_signal = auto_execute_on_signal
         self.auto_execute_max_per_day = auto_execute_max_per_day
+        self.timemachine_cfg = timemachine_cfg
         if kronos_hook is not None:
             self.kronos_hook = kronos_hook
 
@@ -974,6 +979,7 @@ class ScanCycle:
                 rationale=f"{direction} {symbol} confluence {score:.0%}",
                 strategy_version=getattr(signal, "strategy_version", STRATEGY_VERSION),
                 decision_id=decision_id,
+                stamp=stamp,
             )
             self._maybe_kronos(journal, symbol, signal, decision_id, bar_ts, stamp, df)
             return 1
@@ -1010,6 +1016,7 @@ class ScanCycle:
             rationale=f"{direction} {symbol} confluence",
             strategy_version=getattr(signal, "strategy_version", STRATEGY_VERSION),
             decision_id=decision_id,
+            stamp=stamp,
         )
         self._maybe_kronos(journal, symbol, signal, decision_id, bar_ts, stamp, df)
         return 1
@@ -1053,7 +1060,8 @@ class ScanCycle:
                                    confidence: float,
                                    rationale: str,
                                    strategy_version: str,
-                                   decision_id: str) -> bool:
+                                   decision_id: str,
+                                   stamp: str | None = None) -> bool:
         """Send a Telegram approval prompt for a freshly written PENDING signal.
 
         This is the wiring from the scan cycle to the Telegram approval layer:
@@ -1087,6 +1095,7 @@ class ScanCycle:
                 rationale=rationale,
                 strategy_version=strategy_version,
                 decision_id=decision_id,
+                stamp=stamp,
             )
         try:
             import asyncio
@@ -1142,6 +1151,72 @@ class ScanCycle:
                 pass
             return False
 
+    def _run_timemachine_blocking(self, journal: Journal, *,
+                                  symbol: str, direction: str,
+                                  entry: float, stop: float,
+                                  target: float | None,
+                                  stamp: str | None,
+                                  decision_id: str) -> dict | None:
+        """Run the Time Machine synchronously (observational only).
+
+        Never raises: any error is journaled by the hook (''timemachine_error'')
+        and None is returned. Used directly by tests and by the fire-and-forget
+        thread below so both share the identical path.
+        """
+        cfg = getattr(self, "timemachine_cfg", None)
+        if cfg is None or not bool(getattr(cfg, "enabled", False)):
+            return None
+        try:
+            from engine.research.timemachine_hook import run_timemachine
+        except Exception as exc:  # noqa: BLE001 - fail-open
+            try:
+                journal.log_event(
+                    "timemachine", f"{symbol}: wiring error: {exc}",
+                    severity="WARNING", source="scan_cycle",
+                    context={"kind": "timemachine_error", "symbol": symbol,
+                             "decision_id": decision_id, "error": str(exc)})
+            except Exception:  # noqa: BLE001
+                pass
+            return None
+        try:
+            return asyncio.run(run_timemachine(
+                cfg, symbol=symbol, direction=direction, entry=entry,
+                stop=stop, target=target, stamp=stamp, journal=journal))
+        except Exception:  # noqa: BLE001 - fail-open
+            return None
+
+    def _fire_timemachine(self, journal: Journal, *,
+                          symbol: str, direction: str,
+                          entry: float, stop: float,
+                          target: float | None,
+                          stamp: str | None,
+                          decision_id: str) -> None:
+        """Fire the Time Machine in a daemon thread (never blocks execution).
+
+        Strictly observational and fail-open: the order path proceeds
+        immediately; the verdict (or error) lands in the journal whenever the
+        background run finishes. A daemon thread also means a wedged TM run
+        cannot hold the process open at shutdown.
+        """
+        cfg = getattr(self, "timemachine_cfg", None)
+        if cfg is None or not bool(getattr(cfg, "enabled", False)):
+            return
+        try:
+            t = threading.Thread(
+                target=self._run_timemachine_blocking,
+                args=(journal,),
+                kwargs={
+                    "symbol": symbol, "direction": direction,
+                    "entry": entry, "stop": stop, "target": target,
+                    "stamp": stamp, "decision_id": decision_id,
+                },
+                name=f"timemachine-{symbol}-{decision_id[:8]}",
+                daemon=True,
+            )
+            t.start()
+        except Exception:  # noqa: BLE001 - fail-open, never blocks
+            pass
+
     def _auto_execute_signal(self, journal: Journal, *,
                              symbol: str, direction: str,
                              entry: float, stop_loss: float | None,
@@ -1150,7 +1225,8 @@ class ScanCycle:
                              confidence: float,
                              rationale: str,
                              strategy_version: str,
-                             decision_id: str) -> bool:
+                             decision_id: str,
+                             stamp: str | None = None) -> bool:
         """Execute a fresh PENDING signal without asking the operator.
 
         Vector-style delegation: the engine makes the call and notifies after
@@ -1170,6 +1246,18 @@ class ScanCycle:
                              "executed_today": already, "cap": max_day},
                 )
                 return False
+
+            # Observational Time Machine: fire verdict logging in a daemon
+            # thread so it NEVER delays the order path. Strictly fail-open.
+            # Requires a valid stop (the TM needs both entry and stop).
+            if (stop_loss is not None and stop_loss > 0
+                    and entry > 0):
+                self._fire_timemachine(
+                    journal,
+                    symbol=symbol, direction=direction, entry=entry,
+                    stop=stop_loss, target=take_profit,
+                    stamp=stamp, decision_id=decision_id,
+                )
 
             connector = getattr(self, "_demo_connector", None)
             if connector is not None:

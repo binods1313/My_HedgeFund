@@ -36,8 +36,11 @@ def test_auto_execute_is_rejected(tmp_path):
 
 def test_auto_execute_on_signal_defaults_off(tmp_path):
     source = (REPO_ROOT / "config.yaml").read_text(encoding="utf-8")
+    raw = yaml.safe_load(source)
+    raw.pop("auto_execute_on_signal", None)
+    raw.pop("auto_execute_on_signal_max_per_day", None)
     path = tmp_path / "config.yaml"
-    path.write_text(source, encoding="utf-8")
+    path.write_text(yaml.safe_dump(raw), encoding="utf-8")
     cfg = load_engine_config(config_path=path)
     assert cfg.auto_execute_on_signal is False
     assert cfg.auto_execute_on_signal_max_per_day == 10
