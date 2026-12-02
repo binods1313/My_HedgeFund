@@ -5,6 +5,8 @@ writes, no strategy/execution/risk changes — dashboard only.
 """
 from __future__ import annotations
 
+import html
+
 import streamlit as st
 
 from ui.components.cards import accent_card
@@ -71,6 +73,9 @@ def _render_metrics() -> None:
     for col, (label, value) in zip(cols, cells):
         with col:
             with accent_card("cyan", f"metrics-{label}"):
+                st.markdown(
+                    f'<div class="metric-card-label">{html.escape(label)}</div>',
+                    unsafe_allow_html=True)
                 st.write(str(value))
 
 
@@ -101,6 +106,9 @@ def _render_scanner_health() -> None:
     for col, (label, value) in zip(cols, cells):
         with col:
             with accent_card("violet", f"scanner-{label}"):
+                st.markdown(
+                    f'<div class="metric-card-label">{html.escape(label)}</div>',
+                    unsafe_allow_html=True)
                 st.write(str(value))
 
 

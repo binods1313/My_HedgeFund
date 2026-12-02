@@ -223,6 +223,8 @@ def _css() -> str:
   background: transparent; border: 0; padding: .35rem .2rem;
 }}
 [data-testid="stMetricLabel"] p {{ color: var(--text); font-weight: 700; font-size: 0.8rem; letter-spacing: .06em; text-transform: uppercase; }}
+/* Stage9 Ops metric/scanner card labels: always legible on dark cards. */
+.metric-card-label {{ color: var(--text); font-weight: 700; font-size: 0.78rem; letter-spacing: .05em; text-transform: uppercase; margin-bottom: .2rem; }}
 [data-testid="stMetricValue"] {{ font-family: var(--font-mono); font-weight: 700; font-size: clamp(1.1rem, 1.6vw, 1.9rem); overflow: visible; text-overflow: clip; white-space: normal; }}
 [data-testid="stMetricValue"] > div {{ overflow: visible; text-overflow: clip; white-space: normal; }}
 [data-testid="stMetricDelta"] {{ font-family: var(--font-mono); font-weight: 700; }}

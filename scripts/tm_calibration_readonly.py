@@ -130,8 +130,12 @@ def main() -> None:
 
     # Matched closed trades: join TM event -> trade by symbol + closest
     # post-signal execution timestamp (strictly after event ts).
-    closed = [t for t in trades if t["status"] in ("CLOSED", "closed")]
-    open_trades = [t for t in trades if t["status"] in ("OPEN", "open")]
+    # E2E_* records are synthetic manual test fills — never counted.
+    closed = [t for t in trades if t["status"] in ("CLOSED", "closed")
+              and not str(t.get("ticket") or "").startswith(("777", "E2E"))
+              and "E2E" not in str(t.get("comment") or "")]
+    open_trades = [t for t in trades if t["status"] in ("OPEN", "open")
+                   and "E2E" not in str(t.get("comment") or "")]
 
     matched = []
     for ev in live_ok:
