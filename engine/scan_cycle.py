@@ -330,62 +330,84 @@ class ScanCycle:
 
         def build_order_intent(symbol: str, direction: str, entry_price: float,
                                stop_loss: float, view: dict) -> tuple[float, str, list[str]]:
+            # Size first, evaluate second. The gate is evaluated against the
+            # ACTUAL sized volume, not a fixed 1.0-lot reference — a symbol
+            # whose single-lot risk exceeds the per-trade cap (e.g. XAUAUD /
+            # XAUEUR with wide stops) must still trade at a compliant smaller
+            # lot instead of being rejected before sizing.
             try:
-                intent = risk_engine.build_order_intent(
-                    symbol=symbol, side=direction, volume=1.0,
-                    entry_price=entry_price, stop_loss=stop_loss,
-                    spread_points=None, max_spread_points=None,
+                from ui.risk_calc import SymbolSpec
+                info = _gateway.symbol_info(symbol) if _gateway else None
+                if info is None:
+                    return 0.0, _RISK_PRECHECK_FAILED, ["spec_unavailable"]
+                tick_value_loss = (getattr(info, "trade_tick_value_loss", None)
+                                   or getattr(info, "trade_tick_value", None))
+                volume_min = float(getattr(info, "volume_min", 0.0) or 0.0)
+                spec = SymbolSpec(
+                    symbol=symbol,
+                    category="forex",
+                    digits=int(getattr(info, "digits", 5) or 5),
+                    point=float(getattr(info, "point", 1e-5) or 1e-5),
+                    tick_size=float(getattr(info, "trade_tick_size", 0.0) or 0.0),
+                    tick_value_loss=float(tick_value_loss or 0.0),
+                    contract_size=float(getattr(info, "trade_contract_size", 1.0) or 1.0),
+                    volume_min=volume_min,
+                    volume_max=float(getattr(info, "volume_max", 0.0) or 0.0),
+                    volume_step=float(getattr(info, "volume_step", 0.0) or 0.0),
                 )
-            except RiskConfigError as exc:
-                # A missing spec must not abort the whole scan cycle.
-                # It degrades to a per-symbol risk rejection so the
-                # REJECTED row is written with a visible reason.
+            except Exception as exc:  # noqa: BLE001 - fail-closed per-symbol
                 journal.log_event(
-                    "signal",
-                    f"{symbol}: {exc}",
+                    "signal", f"{symbol}: {exc}",
                     severity="WARNING", source="engine",
                     context={"kind": _MISSING_TICK_SPEC, "symbol": symbol},
                 )
                 return 0.0, _RISK_PRECHECK_FAILED, [str(exc)]
 
-            decision = risk_engine.evaluate(intent, engine.account)
+            equity = float(getattr(engine.account, "equity", 0.0) or 0.0)
+            if equity <= 0:
+                return 0.0, _RISK_PRECHECK_FAILED, \
+                    ["equity unknown; cannot size"]
+
+            try:
+                _limits = getattr(risk_engine, "limits", None)
+                _rate = float(getattr(_limits, "risk_per_trade", 0.01)) \
+                    if _limits is not None else 0.01
+                budget = equity * _rate
+                volume_cap = _resolve_volume_cap(symbol, spec.volume_min)
+                from engine.sizing import LotSizer
+                result = LotSizer(spec, volume_cap=volume_cap).size(
+                    entry_price, stop_loss, budget)
+            except Exception as exc:  # noqa: BLE001
+                return 0.0, _RISK_PRECHECK_FAILED, [str(exc)]
+
+            candidate_lots: float | None = None
+            if not result.ok:
+                reason = result.reason or "UNSIZABLE"
+                if reason.startswith("VOLUME_ABOVE_CAP") and volume_cap and volume_cap > 0:
+                    # Cap breach means the 1% budget wants more than the
+                    # per-symbol cap allows — evaluate at the cap itself.
+                    candidate_lots = float(volume_cap)
+                elif reason.startswith("LOTS_BELOW_MINIMUM") or "below" in reason.lower():
+                    reason = "Too small to size within the risk limit"
+                    return 0.0, _RISK_PRECHECK_FAILED, [reason]
+                else:
+                    return 0.0, _RISK_PRECHECK_FAILED, [reason]
+            else:
+                candidate_lots = result.lots
+
+            try:
+                intent = risk_engine.build_order_intent(
+                    symbol=symbol, side=direction, volume=candidate_lots,
+                    entry_price=entry_price, stop_loss=stop_loss,
+                    spread_points=None, max_spread_points=None,
+                )
+                decision = risk_engine.evaluate(intent, engine.account)
+            except RiskConfigError as exc:
+                return 0.0, _RISK_PRECHECK_FAILED, [str(exc)]
             if not decision.approved:
                 return 0.0, _RISK_PRECHECK_FAILED, \
                     list(getattr(decision, "reasons", ()) or ())
-
-            # Build a proper SymbolSpec for LotSizer from the broker spec.
-            from ui.risk_calc import SymbolSpec
-            info = _gateway.symbol_info(symbol) if _gateway else None
-            if info is None:
-                return 0.0, _RISK_PRECHECK_FAILED, ["spec_unavailable"]
-
-            tick_value_loss = (getattr(info, "trade_tick_value_loss", None)
-                               or getattr(info, "trade_tick_value", None))
-            volume_min = getattr(info, "volume_min", None)
-            volume_cap = _resolve_volume_cap(symbol, volume_min)
-
-            spec = SymbolSpec(
-                symbol=symbol,
-                category="forex",
-                digits=int(getattr(info, "digits", 5) or 5),
-                point=float(getattr(info, "point", 1e-5) or 1e-5),
-                tick_size=float(intent.tick_size),
-                tick_value_loss=float(tick_value_loss or 0.0),
-                contract_size=float(getattr(info, "trade_contract_size", 1.0) or 1.0),
-                volume_min=float(volume_min or 0.0),
-                volume_max=float(getattr(info, "volume_max", 0.0) or 0.0),
-                volume_step=float(getattr(info, "volume_step", 0.0) or 0.0),
-            )
-
-            from engine.sizing import LotSizer
-            lot_sizer = LotSizer(spec, volume_cap=volume_cap)
-            result = lot_sizer.size(entry_price, stop_loss, intent.risk_amount)
-            if not result.ok:
-                reason = result.reason or "UNSIZABLE"
-                if reason.startswith("LOTS_BELOW_MINIMUM") or "below" in reason.lower():
-                    reason = "Too small to size within the risk limit"
-                return 0.0, _RISK_PRECHECK_FAILED, [reason]
-            return result.lots, "", []
+            return candidate_lots, "", []
 
         return self.run(
             state=engine.state,

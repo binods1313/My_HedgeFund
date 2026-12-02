@@ -531,3 +531,79 @@ def test_unaligned_timestamp_is_not_used(tmp_path):
     assert row["reason"] == "BAR_TIME_NOT_ALIGNED"
     assert journal.query("SELECT COUNT(*) AS n FROM signals")[0]["n"] == 0
     journal.close()
+
+
+class _GoldGateway(_MockGateway):
+    """Gateway whose symbol spec mimics XAUAUD/XAUEUR: a single lot's risk
+    exceeds the 1% per-trade budget, so the pre-fix code rejected it before
+    sizing. The fix must size a compliant fractional lot instead."""
+
+    def symbol_info(self, symbol: str):
+        info = type("Info", (), {})()
+        info.digits = 2
+        info.point = 0.01
+        info.volume_min = 0.01
+        info.volume_max = 100.0
+        info.volume_step = 0.01
+        info.trade_tick_value = 2.78
+        info.trade_tick_value_loss = 2.78
+        info.trade_tick_size = 0.01
+        info.trade_contract_size = 100.0
+        return info
+
+
+def test_gold_cross_sizes_fractionally_after_1lot_over_risk(tmp_path):
+    """A 5/5 gold-cross candidate whose 1-lot risk exceeds the 1% cap must
+    still pass the pre-check and write a PENDING row with a compliant
+    fractional lot, instead of being REJECTED before sizing."""
+    from engine.risk import RiskEngine
+
+    def strategy_fn(symbol, df):
+        return Signal(
+            symbol=symbol, direction="BUY", price=3660.19,
+            blocks=[Block("test", True, "ok")], confidence=1.0,
+            stop_loss=3655.86, take_profit=3672.00,
+        )
+
+    journal = Journal(tmp_path / "gold_e2e.db")
+    risk = RiskEngine()
+    gateway = _GoldGateway(
+        bar_ts="2026-10-18T21:00:00+00:00",
+        bid=3659.00, ask=3661.00,
+        df=_make_df_with_sweep(),
+    )
+    config = _MockConfig()  # cap default = volume_min * 100 = 1.0
+    equity_tracker = _MockEquityTracker()
+
+    def evaluate_strategy(symbol, df):
+        return strategy_fn(symbol, df)
+
+    engine = _MockEngine(
+        gateway=gateway,
+        strategy_eval=evaluate_strategy,
+        risk=risk,
+        journal=journal,
+        config=config,
+        equity_tracker=equity_tracker,
+    )
+
+    scanner = ScanCycle(symbols=["XAUAUD"], interval_seconds=0,
+                        broker_offset_seconds=0)
+    outcome = scanner.run_with_engine(engine)
+
+    assert outcome.signals == 1
+    row = journal.query(
+        "SELECT status, entry_price, stop_loss, take_profit, volume, "
+        "reject_reason FROM signals ORDER BY id"
+    )[0]
+    assert row["status"] == "PENDING", row
+    assert row["reject_reason"] is None
+    assert row["stop_loss"] is not None
+    assert row["take_profit"] is not None
+    # Fractional volume that keeps risk ≤ 1% (not 1.0 / not None).
+    assert row["volume"] is not None
+    assert 0.0 < float(row["volume"]) <= 1.0
+    # The single-lot risk (~$1,204) exceeds the $1,000 budget, so the sized
+    # lot must be below 1.0 — proof the pre-check evaluated the sized volume.
+    assert float(row["volume"]) < 1.0
+    journal.close()
