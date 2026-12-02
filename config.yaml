@@ -166,6 +166,14 @@ scanner:
 # research and order-path isolation is resolved. See docs/brain_mode_runbook.md.
 brain:
   mode: none
+  min_confidence: 0.55
+  # Per-agent weights; missing agents default to 1.0.
+  # weights:
+  #   "02": 1.2
+  #   "07": 0.8
+  # api_anything_endpoint: http://127.0.0.1:8787
+  # anything_llm_endpoint: http://127.0.0.1:3001
+  # anything_llm_api_key: ""
 
 # ── Kronos ML Forecast (advisory) ─────────────────────────────────────────────
 # Standalone inference service: D:/skills/Kronos/kronos_server.py
@@ -279,6 +287,12 @@ display:
 # confirmation alone is refused.
 mode: PAPER
 live_confirmation_required: true
+
+# ── Auto-execute (Vector-style) ────────────────────────────────────────────────
+# When on, fresh signals that pass risk are executed WITHOUT asking for your
+# YES/NO; a Telegram confirmation is sent AFTER the fill. Off keeps ask-first.
+auto_execute_on_signal: true
+auto_execute_on_signal_max_per_day: 10
 
 # ── Engine ────────────────────────────────────────────────────────────────────
 engine:

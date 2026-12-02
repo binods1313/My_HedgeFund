@@ -210,6 +210,14 @@ live_confirmation_required: true
 auto_execute_held: true
 auto_execute_held_max_per_day: 10
 
+# ── Auto-execute (Vector-style) ────────────────────────────────────────────────
+# When on, fresh candidate signals are executed immediately through the demo-
+# gated connector (risk gates + demo boundary still apply) and a Telegram
+# confirmation is sent AFTER the fill — no YES/NO prompt first. Off keeps
+# ask-first approval (the operator's YES/NO/HOLD flow).
+auto_execute_on_signal: true
+auto_execute_on_signal_max_per_day: 10
+
 # ── Engine ────────────────────────────────────────────────────────────────────
 engine:
   magic_number: 100100

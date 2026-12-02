@@ -151,6 +151,11 @@ class EngineConfig:
     #: without waiting for a human YES. Gated to demo and capped per day.
     auto_execute_held: bool = False
     auto_execute_held_max_per_day: int = 10
+    #: Auto-execute fresh signals without asking the operator (Vector-style).
+    #: PAPER routes through APPROVE_SIGNAL; LIVE demo through the connector.
+    #: Daily-capped like auto_execute_held. Off keeps ask-first approval.
+    auto_execute_on_signal: bool = False
+    auto_execute_on_signal_max_per_day: int = 10
     #: Observatory Kronos settings (None = disabled). Never a trade gate.
     kronos: Any = None
     #: Time Machine settings (None = disabled). Advisory pre-approval check.
@@ -295,6 +300,10 @@ def load_engine_config(root: Path | str | None = None,
         auto_execute_held=bool(raw.get("auto_execute_held", False)),
         auto_execute_held_max_per_day=int(
             raw.get("auto_execute_held_max_per_day", 10)
+        ),
+        auto_execute_on_signal=bool(raw.get("auto_execute_on_signal", False)),
+        auto_execute_on_signal_max_per_day=int(
+            raw.get("auto_execute_on_signal_max_per_day", 10)
         ),
         kronos=kronos,
         timemachine=timemachine,

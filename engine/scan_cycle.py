@@ -387,6 +387,10 @@ class ScanCycle:
             brain_settings=brain_settings,
             strategy_version=STRATEGY_VERSION,
             execution_mode=getattr(_engine_config, "execution_mode", "approve_first"),
+            auto_execute_on_signal=getattr(
+                _engine_config, "auto_execute_on_signal", False),
+            auto_execute_max_per_day=getattr(
+                _engine_config, "auto_execute_on_signal_max_per_day", 10),
         )
 
     def run(
@@ -411,6 +415,8 @@ class ScanCycle:
         brain_settings: dict | None = None,
         strategy_version: str = "",
         execution_mode: str = "approve_first",
+        auto_execute_on_signal: bool = False,
+        auto_execute_max_per_day: int = 10,
         worker_exchange: Callable | None = None,
     ) -> ScanOutcome:
         """Attempt one cycle. Returns to IDLE if it entered SCANNING."""
@@ -420,6 +426,8 @@ class ScanCycle:
         stamp = now_iso or utc_now_iso()
         now_m = clock()
         ticked = False
+        self.auto_execute_on_signal = auto_execute_on_signal
+        self.auto_execute_max_per_day = auto_execute_max_per_day
         if kronos_hook is not None:
             self.kronos_hook = kronos_hook
 
@@ -1060,7 +1068,26 @@ class ScanCycle:
 
         Fail-open: any error is journaled and never propagates. Returns True
         when the message was sent.
+
+        When ``auto_execute_on_signal`` is enabled (Vector-style), no prompt is
+        sent. The candidate is executed directly through the sanctioned path —
+        LIVE demo via the connector, PAPER via an APPROVE_SIGNAL command — and
+        the fill notification fires from the execution layer (telegram_service).
         """
+        if getattr(self, "auto_execute_on_signal", False):
+            return self._auto_execute_signal(
+                journal,
+                symbol=symbol,
+                direction=direction,
+                entry=entry,
+                stop_loss=stop_loss,
+                take_profit=take_profit,
+                volume=volume,
+                confidence=confidence,
+                rationale=rationale,
+                strategy_version=strategy_version,
+                decision_id=decision_id,
+            )
         try:
             import asyncio
             from engine.notifications.telegram_service import (
@@ -1108,6 +1135,92 @@ class ScanCycle:
             try:
                 journal.log_event(
                     "telegram", f"approval notify failed: {exc}",
+                    severity="WARNING", source="scan_cycle",
+                    context={"decision_id": decision_id, "symbol": symbol},
+                )
+            except Exception:  # noqa: BLE001
+                pass
+            return False
+
+    def _auto_execute_signal(self, journal: Journal, *,
+                             symbol: str, direction: str,
+                             entry: float, stop_loss: float | None,
+                             take_profit: float | None,
+                             volume: float | None,
+                             confidence: float,
+                             rationale: str,
+                             strategy_version: str,
+                             decision_id: str) -> bool:
+        """Execute a fresh PENDING signal without asking the operator.
+
+        Vector-style delegation: the engine makes the call and notifies after
+        the fill. The daily cap is enforced here (``executed_today()`` vs the
+        configured max); over-cap candidates stay PENDING so they auto-hold
+        and remain reviewable. Fail-open: any error is journaled and never
+        propagates. Returns True when execution (or enqueue) proceeded.
+        """
+        try:
+            max_day = max(0, int(getattr(self, "auto_execute_max_per_day", 10)))
+            already = journal.executed_today()
+            if already >= max_day:
+                journal.log_event(
+                    "approval", "AUTO_EXECUTE_CAP_REACHED",
+                    severity="WARNING", source="scan_cycle",
+                    context={"decision_id": decision_id, "symbol": symbol,
+                             "executed_today": already, "cap": max_day},
+                )
+                return False
+
+            connector = getattr(self, "_demo_connector", None)
+            if connector is not None:
+                # LIVE demo: register the fingerprint-bound pending trade and
+                # submit through the demo-gated connector (risk re-evaluated
+                # against live broker state). The fill notification fires from
+                # process_yes_approval.
+                if volume is None or stop_loss is None:
+                    journal.log_event(
+                        "approval",
+                        "AUTO_EXECUTE_SKIPPED: missing volume/stop",
+                        severity="WARNING", source="scan_cycle",
+                        context={"decision_id": decision_id, "symbol": symbol},
+                    )
+                    return False
+                connector.stage5_candidate_to_pending(
+                    symbol=symbol, side=direction, entry=entry,
+                    stop_loss=stop_loss, take_profit=take_profit,
+                    lot_size=volume, comment="stage5 scan",
+                    trade_id=decision_id,
+                )
+                out = connector.approve_and_submit(decision_id)
+                ok = isinstance(out, dict) and out.get("status") == "executed"
+                journal.log_event(
+                    "approval",
+                    "AUTO_EXECUTE_EXECUTED" if ok
+                    else f"AUTO_EXECUTE_FAILED: {out}",
+                    severity="INFO" if ok else "WARNING", source="scan_cycle",
+                    context={"decision_id": decision_id, "symbol": symbol,
+                             "direction": direction},
+                )
+                return ok
+
+            # PAPER: route through the existing approval command; the handler
+            # executes via PaperExecutor and notifies after the fill.
+            journal.enqueue_command(
+                "APPROVE_SIGNAL",
+                {"decision_id": decision_id, "source": "auto_execute"},
+                dedupe_key=f"APPROVE_SIGNAL:{decision_id}",
+            )
+            journal.log_event(
+                "approval", "AUTO_EXECUTE_QUEUED",
+                severity="INFO", source="scan_cycle",
+                context={"decision_id": decision_id, "symbol": symbol,
+                         "direction": direction},
+            )
+            return True
+        except Exception as exc:  # noqa: BLE001 - fail-open
+            try:
+                journal.log_event(
+                    "approval", f"auto-execute failed: {exc}",
                     severity="WARNING", source="scan_cycle",
                     context={"decision_id": decision_id, "symbol": symbol},
                 )

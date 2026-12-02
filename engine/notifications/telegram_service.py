@@ -342,6 +342,77 @@ async def send_approval_message(trade: PendingTrade,
 
 
 # ---------------------------------------------------------------------------
+# Post-fill notification (Vector-style: act, then tell)
+# ---------------------------------------------------------------------------
+
+EXECUTION_HEADER = "✅ *TRADE EXECUTED*"
+
+
+async def send_execution_notification(*, symbol: str, direction: str,
+                                      price, ticket, volume,
+                                      trade_id: str,
+                                      journal: Journal | None = None) -> bool:
+    """Notify the operator that a trade was filled.
+
+    This is a post-trade notification, never an approval prompt — it carries
+    no YES/NO reply instructions. Returns True when delivered.
+    """
+    if not _telegram_initialized or _bot is None:
+        logger.warning(
+            "Telegram not initialized - cannot send execution notification")
+        return False
+
+    try:
+        msg = (
+            f"{EXECUTION_HEADER}\n\n"
+            f"Symbol: {symbol}\n"
+            f"Direction: {direction}\n"
+            f"Volume: {volume!r}\n"
+            f"Fill: {price!r}\n"
+            f"Ticket: #{ticket}\n"
+            f"Trade ID: {trade_id}"
+        )
+        await _bot.send_message(_chat_id, _markdown_v2_escape(msg),
+                                parse_mode="MarkdownV2")
+        logger.info("Sent execution notification for trade %s", trade_id)
+        if journal is not None:
+            journal.log_event("telegram", "TRADE_EXECUTED_NOTIFIED",
+                              severity="INFO", source="telegram",
+                              context={"trade_id": trade_id, "symbol": symbol,
+                                       "ticket": ticket, "price": price})
+        return True
+    except Exception as exc:  # pylint: disable=broad-except
+        error_msg = (
+            f"Failed to send execution notification for trade {trade_id}: {exc}")
+        logger.error(error_msg)
+        if journal is not None:
+            journal.log_event(
+                "telegram", "TRADE_EXECUTED_NOTIFY_FAILED",
+                severity="ERROR", source="telegram",
+                context={"trade_id": trade_id, "error": str(exc)})
+        return False
+
+
+def _attempt_async(coro) -> None:
+    """Run a coroutine from synchronous code without breaking a live loop.
+
+    Execution paths are synchronous (scan thread / poll thread). When no event
+    loop is running, ``asyncio.run()`` is used; if one IS running (rare,
+    tests), schedule the coroutine instead. Never raises to the caller.
+    """
+    try:
+        asyncio.get_running_loop()
+        asyncio.create_task(coro)
+    except RuntimeError:
+        try:
+            asyncio.run(coro)
+        except Exception:  # noqa: BLE001
+            pass
+    except Exception:  # noqa: BLE001
+        pass
+
+
+# ---------------------------------------------------------------------------
 # Approval / Rejection handlers
 # ---------------------------------------------------------------------------
 
@@ -478,6 +549,12 @@ def process_yes_approval(trade_id: str, executor, journal: Journal | None = None
                               source="telegram",
                               context={"trade_id": trade_id, "symbol": trade.symbol,
                                        "ticket": result.ticket, "price": result.price})
+        # Post-fill notification (Vector-style): act, then tell. Fail-open —
+        # a delivery problem never fails the approval.
+        _attempt_async(send_execution_notification(
+            symbol=trade.symbol, direction=trade.direction,
+            price=result.price, ticket=result.ticket,
+            volume=trade.lot_size, trade_id=trade_id, journal=journal))
         return "executed"
     logger.warning("Executor rejected trade %s: %s", trade_id, result.message)
     if journal is not None:

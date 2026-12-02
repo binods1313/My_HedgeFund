@@ -9,6 +9,7 @@ import ast
 import asyncio
 import pathlib
 from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
@@ -22,6 +23,7 @@ from engine.notifications.telegram_service import (
     process_no_approval,
     process_yes_approval,
     remove_pending_trade,
+    send_execution_notification,
     store_pending_trade,
     _markdown_v2_escape,
     _build_approval_message,
@@ -247,3 +249,55 @@ def test_cleanup_pending_trades():
     assert pending_trade_count() == 1
     cleanup_pending_trades()
     assert pending_trade_count() == 0
+
+
+# ---------------------------------------------------------------------------
+# 12. Post-fill notification (Vector-style: act, then tell)
+# ---------------------------------------------------------------------------
+
+def test_send_execution_notification_delivers_and_is_not_a_prompt():
+    import engine.notifications.telegram_service as svc
+    svc._telegram_initialized = True
+    svc._chat_id = 12345
+    bot = MagicMock()
+    bot.send_message = AsyncMock(return_value=None)
+    svc._bot = bot
+    journal = MagicMock()
+
+    async def go():
+        return await send_execution_notification(
+            symbol="EURUSD", direction="BUY", price=1.0810, ticket=9001,
+            volume=0.1, trade_id="abc123", journal=journal)
+
+    assert asyncio.run(go()) is True
+    args, kwargs = bot.send_message.call_args
+    msg = args[1]
+    assert "TRADE EXECUTED" in msg
+    assert "EURUSD" in msg
+    assert "BUY" in msg
+    assert "9001" in msg
+    # Not an approval prompt: no YES/NO reply instructions.
+    assert "Reply:" not in msg
+    assert kwargs.get("parse_mode") == "MarkdownV2"
+    journal.log_event.assert_called()
+
+
+def test_send_execution_notification_uninitialized_returns_false():
+    # The autouse fixture leaves Telegram uninitialized.
+    async def go():
+        return await send_execution_notification(
+            symbol="EURUSD", direction="BUY", price=1.0, ticket=1,
+            volume=0.1, trade_id="t")
+
+    assert asyncio.run(go()) is False
+
+
+def test_attempt_async_runs_coroutine_without_loop():
+    from engine.notifications.telegram_service import _attempt_async
+    calls = []
+
+    async def record():
+        calls.append(1)
+
+    _attempt_async(record())
+    assert calls == [1]

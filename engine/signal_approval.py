@@ -10,7 +10,12 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Callable
 
-from engine.executor import ExecutionRejected, PaperExecutor, RiskApproval, order_fingerprint
+from engine.executor import (
+    ExecutionRejected,
+    PaperExecutor,
+    RiskApproval,
+    order_fingerprint,
+)
 from engine.config import STRATEGY_VERSION
 from engine.journal import (
     STATE_EMERGENCY_STOP,
@@ -159,6 +164,8 @@ def _handle(ctx: ApprovalContext, params: dict, *, approve: bool) -> CommandOutc
     if not decision_id:
         return _fail("APPROVE_SIGNAL/REJECT_SIGNAL requires decision_id")
 
+    decided_by = str((params or {}).get("source") or ctx.decided_by).strip() or "operator"
+
     row = ctx.journal.query_one(
         "SELECT * FROM signals WHERE decision_id = ?", (decision_id,))
     if row is None:
@@ -169,7 +176,7 @@ def _handle(ctx: ApprovalContext, params: dict, *, approve: bool) -> CommandOutc
 
     if not approve:
         _finish_signal(ctx.journal, decision_id, "REJECTED",
-                       ctx.decided_by, "operator rejected")
+                       decided_by, "operator rejected")
         return CommandOutcome(ok=True, status=CMD_DONE,
                               result="rejected", reason="")
 
@@ -188,7 +195,7 @@ def _handle(ctx: ApprovalContext, params: dict, *, approve: bool) -> CommandOutc
             exp = exp.replace(tzinfo=timezone.utc)
         if exp <= now:
             _finish_signal(ctx.journal, decision_id, "EXPIRED",
-                           ctx.decided_by, "expired")
+                           decided_by, "expired")
             return _fail("expired", decision_id=decision_id)
 
     symbol = str(row["symbol"])
@@ -219,7 +226,7 @@ def _handle(ctx: ApprovalContext, params: dict, *, approve: bool) -> CommandOutc
             threshold = _DRIFT_FRACTION * abs(entry - stop)
             if threshold > 0 and abs(quote - entry) > threshold:
                 _finish_signal(ctx.journal, decision_id, "EXPIRED",
-                               ctx.decided_by, "drift")
+                               decided_by, "drift")
                 return _fail("drift", decision_id=decision_id)
 
     if ctx.risk is None or ctx.risk.journal is not ctx.journal:
@@ -245,7 +252,7 @@ def _handle(ctx: ApprovalContext, params: dict, *, approve: bool) -> CommandOutc
     if not decision.approved:
         reason = "; ".join(getattr(decision, "violations", ()) or ()) or "risk"
         _finish_signal(ctx.journal, decision_id, "REJECTED",
-                       ctx.decided_by, reason)
+                       decided_by, reason)
         return _fail(reason, decision_id=decision_id)
 
     try:
@@ -259,7 +266,7 @@ def _handle(ctx: ApprovalContext, params: dict, *, approve: bool) -> CommandOutc
     claimed = ctx.journal.execute(
         "UPDATE signals SET status = 'APPROVED', decided_by = ?, decided_at = ? "
         "WHERE decision_id = ? AND status IN ('PENDING', 'HOLD')",
-        (ctx.decided_by, utc_now_iso(), decision_id),
+        (decided_by, utc_now_iso(), decision_id),
     )
     if getattr(claimed, "rowcount", 1) == 0:
         return _fail("already decided", decision_id=decision_id)
@@ -273,22 +280,22 @@ def _handle(ctx: ApprovalContext, params: dict, *, approve: bool) -> CommandOutc
         result = ctx.executor.submit(request, approval)
     except ExecutionRejected as exc:
         _finish_signal(ctx.journal, decision_id, "FAILED",
-                       ctx.decided_by, str(exc))
+                       decided_by, str(exc))
         return _fail(str(exc), decision_id=decision_id)
     except Exception as exc:  # noqa: BLE001
         _finish_signal(ctx.journal, decision_id, "FAILED",
-                       ctx.decided_by, str(exc))
+                       decided_by, str(exc))
         return _fail(str(exc), decision_id=decision_id)
 
     if not result.ok:
         _finish_signal(ctx.journal, decision_id, "FAILED",
-                       ctx.decided_by, result.message)
+                       decided_by, result.message)
         return _fail(result.message, decision_id=decision_id)
 
     ctx.journal.execute(
         "UPDATE signals SET status = 'EXECUTED', decided_by = ?, decided_at = ? "
         "WHERE decision_id = ?",
-        (ctx.decided_by, utc_now_iso(), decision_id),
+        (decided_by, utc_now_iso(), decision_id),
     )
     ctx.journal.log_lifecycle(
         Journal.LIFECYCLE_ORDER_FILLED,
@@ -296,6 +303,17 @@ def _handle(ctx: ApprovalContext, params: dict, *, approve: bool) -> CommandOutc
         decision_id=decision_id, source="approval",
         context={"ticket": result.ticket, "decision_id": decision_id},
     )
+    # Post-fill notification (Vector-style: act, then tell). Fail-open — a
+    # delivery problem never fails the approval.
+    try:
+        from engine.notifications.telegram_service import (
+            _attempt_async, send_execution_notification)
+        _attempt_async(send_execution_notification(
+            symbol=symbol, direction=direction,
+            price=result.price, ticket=result.ticket,
+            volume=volume, trade_id=decision_id, journal=ctx.journal))
+    except Exception:  # noqa: BLE001
+        pass
     return CommandOutcome(ok=True, status=CMD_DONE,
                           result=f"executed ticket={result.ticket}", reason="")
 

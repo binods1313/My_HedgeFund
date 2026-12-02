@@ -10,6 +10,7 @@ written and the cycle completes normally.
 """
 from __future__ import annotations
 
+import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -181,3 +182,146 @@ def test_demo_connector_registers_fingerprint_bound_pending(tmp_path):
     # The pending trade was registered under the decision id via the connector.
     from engine.notifications.telegram_service import get_pending_trade
     assert get_pending_trade(row["decision_id"]) is not None
+
+
+# ---------------------------------------------------------------------------
+# Vector-style auto-execute (auto_execute_on_signal)
+# ---------------------------------------------------------------------------
+
+def run_cycle_auto(journal, *, connector=None, mode="PAPER", auto=True,
+                   max_per_day=10):
+    view = {"market_open": True, "stale": False,
+            "bar_ts": STAMP, "trade_mode": 4,
+            "bid": 1.0810, "ask": 1.0812}
+    read_history = MagicMock(return_value=make_df())
+    evaluate_strategy = MagicMock(return_value=make_signal())
+    build_order_intent = MagicMock(return_value=(0.1, "", []))
+
+    scanner = ScanCycle(symbols=["EURUSD"], interval_seconds=0,
+                        broker_offset_seconds=0)
+    if connector is not None:
+        scanner._demo_connector = connector
+
+    with patch("engine.notifications.telegram_service.send_approval_message",
+               new=AsyncMock(return_value=True)) as mock_send:
+        scanner.run(
+            state=make_state(journal),
+            journal=journal,
+            read_market=lambda symbols: {"symbols": {"EURUSD": view}},
+            mode=mode,
+            read_history=read_history,
+            evaluate_strategy=evaluate_strategy,
+            build_order_intent=build_order_intent,
+            utc_now_epoch=float(BAR_TS),
+            auto_execute_on_signal=auto,
+            auto_execute_max_per_day=max_per_day,
+        )
+    return mock_send
+
+
+def test_auto_execute_paper_enqueues_approve_no_prompt(tmp_path):
+    journal = Journal(tmp_path / "auto_paper.db")
+    mock_send = run_cycle_auto(journal)
+
+    # No prompt is sent — the ask-first step is gone.
+    assert not mock_send.called
+
+    # The approval command is enqueued with source=auto_execute.
+    row = journal.query_one(
+        "SELECT command, params_json FROM commands "
+        "WHERE command='APPROVE_SIGNAL' ORDER BY id DESC LIMIT 1")
+    assert row is not None
+    assert json.loads(row["params_json"])["source"] == "auto_execute"
+    ev = journal.query_one(
+        "SELECT message FROM events WHERE message='AUTO_EXECUTE_QUEUED' "
+        "ORDER BY id DESC LIMIT 1")
+    assert ev is not None
+    sig = journal.query_one("SELECT status FROM signals WHERE symbol='EURUSD'")
+    assert sig is not None
+    assert sig["status"] == "PENDING"
+
+
+class RecordingConnector:
+    """Fake connector that records whether it was invoked."""
+
+    def __init__(self):
+        self.calls = []
+
+    def stage5_candidate_to_pending(self, **kw):
+        self.calls.append("stage5")
+
+    def approve_and_submit(self, trade_id):
+        self.calls.append(("approve", trade_id))
+        return {"status": "executed"}
+
+
+def test_auto_execute_cap_blocks_before_connector(tmp_path):
+    journal = Journal(tmp_path / "auto_cap.db")
+    connector = RecordingConnector()
+    run_cycle_auto(journal, connector=connector, mode="LIVE", max_per_day=0)
+
+    assert connector.calls == []
+    ev = journal.query_one(
+        "SELECT message FROM events "
+        "WHERE message='AUTO_EXECUTE_CAP_REACHED' ORDER BY id DESC LIMIT 1")
+    assert ev is not None
+
+
+def test_auto_execute_live_connector_executes_no_prompt(tmp_path):
+    from engine.account_guard import Fingerprint
+    from engine.demo_connector import DemoConnector
+    from engine.equity import EquityTracker
+    from engine.executor import DemoExecutionBoundary, LiveExecutor
+    from engine.risk import RiskEngine, RiskLimits
+    from engine.gateway import OrderOutcome, OrderResult, Resolution
+    from engine.notifications.telegram_service import cleanup_pending_trades
+    from types import SimpleNamespace as NS
+
+    # The decision_id is deterministic (uuid5 over symbol+bar), so the global
+    # in-memory pending-trade cache can leak a trade from an earlier test that
+    # used the same signal. Clear it so this test's store is authoritative.
+    cleanup_pending_trades()
+
+    class FakeGateway:
+        trade_mode = 0
+        login = 123
+        server = "Demo"
+        currency = "USD"
+        positions = []
+        spread_points = 2
+        sent = []
+        def account_info(self):
+            return NS(login=self.login, server=self.server, currency=self.currency,
+                      trade_mode=self.trade_mode, equity=9900.0)
+        def symbol_info(self, symbol):
+            return NS(point=0.00001, trade_tick_value=1.0, trade_tick_size=0.00001)
+        def symbol_info_tick(self, symbol):
+            return NS(bid=1.08098, ask=1.0810)
+        def positions_get_for_risk(self):
+            return self.positions
+        def send_order(self, payload):
+            self.sent.append(payload)
+            return OrderResult(OrderOutcome.EXECUTED, Resolution.PROCEED, ticket=9001)
+        def close_position(self, ticket):
+            return OrderResult(OrderOutcome.EXECUTED, Resolution.PROCEED, ticket=ticket)
+
+    journal = Journal(tmp_path / "auto_live.db")
+    expected = Fingerprint(login=123, server="Demo", currency="USD")
+    gw = FakeGateway()
+    EquityTracker(journal).observe(10000.0)
+    risk = RiskEngine(journal=journal, limits=RiskLimits())
+    executor = LiveExecutor(journal=journal, gateway=gw, live_confirmed=True,
+                            demo_boundary=DemoExecutionBoundary(expected, gw))
+    connector = DemoConnector(
+        gateway=gw, journal=journal, risk_engine=risk, executor=executor,
+        state_machine=NS(state="IDLE"), expected_fingerprint=expected)
+
+    mock_send = run_cycle_auto(journal, connector=connector, mode="LIVE")
+
+    assert not mock_send.called          # no ask-first prompt
+    assert len(gw.sent) == 1             # the trade was placed
+    assert gw.sent[0]["type"] == "BUY"
+    ev = journal.query_one(
+        "SELECT message FROM events "
+        "WHERE message='AUTO_EXECUTE_EXECUTED' ORDER BY id DESC LIMIT 1")
+    assert ev is not None
