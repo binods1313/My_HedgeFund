@@ -199,6 +199,22 @@ def main() -> None:
     load_env(DEFAULT_ENV)
     stats = compute_stats(args.db)
     msg = build_message(stats)
+
+    # Append the $160k milestone tracker (read-only; both accounts).
+    try:
+        import subprocess
+        track_dir = Path(__file__).resolve().parent
+        track = subprocess.run(
+            [str(REPO / ".venv" / "Scripts" / "python.exe"),
+             str(track_dir / "milestone_tracker.py")],
+            capture_output=True, text=True, timeout=120)
+        if track.returncode == 0 and track.stdout.strip():
+            msg += "\n\n" + track.stdout.strip()
+        else:
+            msg += "\n\n(milestone tracker unavailable)"
+    except Exception:
+        msg += "\n\n(milestone tracker unavailable)"
+
     print(msg)
     if not args.dry_run:
         ok = send_telegram(msg, dry_run=False)
