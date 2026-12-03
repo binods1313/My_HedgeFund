@@ -165,10 +165,19 @@ def read_validation_metrics() -> dict[str, Any]:
         sent = conn.execute(
             "SELECT COUNT(*) n FROM risk_decisions WHERE approved=1"
         ).fetchone()["n"]
-        accepted = conn.execute(
-            "SELECT COUNT(*) n FROM events WHERE message LIKE '%TRADE_EXECUTED%' "
-            "OR message LIKE '%order sent%' OR message LIKE '%order filled%'"
-        ).fetchone()["n"]
+        # Approvals accepted = recorded human approvals (a YES/approve
+        # outcome). Count the dedicated table rather than text-matching
+        # events, which used to also match TRADE_EXECUTED_FAILED and
+        # inflated the number with failures.
+        try:
+            accepted = conn.execute(
+                "SELECT COUNT(*) n FROM human_approvals"
+            ).fetchone()["n"]
+        except sqlite3.OperationalError:
+            accepted = conn.execute(
+                "SELECT COUNT(*) n FROM events "
+                "WHERE message='TRADE_EXECUTED' OR message LIKE 'order filled%'"
+            ).fetchone()["n"]
         try:
             trades = conn.execute("SELECT COUNT(*) n FROM trades").fetchone()["n"]
             closed = conn.execute(

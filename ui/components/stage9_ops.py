@@ -77,6 +77,11 @@ def _render_metrics() -> None:
                     f'<div class="metric-card-label">{html.escape(label)}</div>',
                     unsafe_allow_html=True)
                 st.write(str(value))
+    st.caption(
+        "Trades executed = broker-confirmed fills in the trade ledger "
+        "(0 means no fill yet; attempts/failures are not counted). "
+        "Approvals accepted = recorded human approvals."
+    )
 
 
 def _render_timeline() -> None:
