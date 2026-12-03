@@ -1214,7 +1214,11 @@ def build_engine(*, config_path: Path | str | None = None,
     # demo boundary and approve_first gates remain the execution authority.
     if getattr(config, "ai_signals_enabled", False):
         from engine.strategy import evaluate as _strategy_evaluate
-        strategy = _strategy_evaluate
+        _min_agree = getattr(config, "min_block_agreement", None)
+
+        def strategy(symbol: str, df):
+            return _strategy_evaluate(
+                symbol, df, min_block_agreement=_min_agree)
 
     kronos_hook = None
     try:

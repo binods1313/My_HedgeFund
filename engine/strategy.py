@@ -169,7 +169,8 @@ def evaluate(symbol: str, df: pd.DataFrame, *,
              require_vwap: bool = True,
              atr: Optional[float] = None,
              levels: Optional[dict] = None,
-             lookback: int = 20) -> Signal:
+             lookback: int = 20,
+             min_block_agreement: Optional[int] = None) -> Signal:
     """Assess all five blocks and return the assembled signal.
 
     `direction` forces the setup direction, which is what a scanner does after
@@ -283,11 +284,14 @@ def evaluate(symbol: str, df: pd.DataFrame, *,
         signal.confidence = len(agreed) / len(required)
 
     # A signal needs every required block to agree. Anything opposing is a
-    # conflict, not a discount.
-    if not signal.conflicts:
-        signal.direction = wanted
+    # conflict, not a discount. When ``min_block_agreement`` is given, a
+    # supermajority is enough (strategy tuning knob; never below 1).
+    if min_block_agreement is None:
+        signal.direction = wanted if not signal.conflicts else None
     else:
-        signal.direction = None
+        signal.direction = wanted if (
+            wanted is not None and len(agreed) >= min_block_agreement
+        ) else None
 
     return signal
 

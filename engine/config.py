@@ -143,6 +143,8 @@ class EngineConfig:
     max_scan_seconds: float = 10.0
     #: Minimum seconds between scan attempts (cadence throttle). 1200 = 20m.
     scan_interval_seconds: float = 60.0
+    #: Minimum agreeing confluence blocks for a signal (5 = all five).
+    min_block_agreement: int = 5
     execution_mode: str = "approve_first"
     ai_signals_enabled: bool = False
     #: Per-symbol volume caps from ``trading.symbols.volumes``.
@@ -260,6 +262,14 @@ def load_engine_config(root: Path | str | None = None,
             from exc
     if scan_interval_seconds <= 0:
         raise ValueError("scanner.scan_interval_seconds must be positive")
+    try:
+        min_block_agreement = int(
+            scanner_raw.get("min_block_agreement", 5))
+    except (TypeError, ValueError) as exc:
+        raise ValueError("scanner.min_block_agreement must be an integer") \
+            from exc
+    if min_block_agreement < 1:
+        raise ValueError("scanner.min_block_agreement must be >= 1")
 
     execution_mode = _parse_execution_mode(raw.get("execution_mode"))
     paper = PaperSettings.model_validate(raw.get("paper") or {})
@@ -300,6 +310,7 @@ def load_engine_config(root: Path | str | None = None,
         scan_symbols=_flatten_whitelist(symbols_section.get("whitelist")),
         max_scan_seconds=max_scan_seconds,
         scan_interval_seconds=scan_interval_seconds,
+        min_block_agreement=min_block_agreement,
         execution_mode=execution_mode,
         ai_signals_enabled=bool(scanner_raw.get(
             "ai_signals_enabled", raw.get("ai_signals_enabled", False))),

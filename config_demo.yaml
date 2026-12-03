@@ -132,6 +132,7 @@ scanner:
   max_scan_seconds: 10
   scan_cadence: on_new_bar
   scan_interval_seconds: 1200
+  min_block_agreement: 4
   ai_signals_enabled: true
 
 brain:
