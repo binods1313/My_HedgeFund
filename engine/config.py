@@ -141,6 +141,8 @@ class EngineConfig:
     #: Broker symbols the stage-1 scan reads. Empty means the cycle skips.
     scan_symbols: list[str] = field(default_factory=list)
     max_scan_seconds: float = 10.0
+    #: Minimum seconds between scan attempts (cadence throttle). 1200 = 20m.
+    scan_interval_seconds: float = 60.0
     execution_mode: str = "approve_first"
     ai_signals_enabled: bool = False
     #: Per-symbol volume caps from ``trading.symbols.volumes``.
@@ -244,13 +246,20 @@ def load_engine_config(root: Path | str | None = None,
     scanner_raw = raw.get("scanner") or {}
     if not isinstance(scanner_raw, dict):
         raise ValueError("scanner must be a mapping")
-    max_scan_raw = scanner_raw.get("max_scan_seconds", 10)
     try:
-        max_scan_seconds = float(max_scan_raw)
+        max_scan_seconds = float(scanner_raw.get("max_scan_seconds", 10))
     except (TypeError, ValueError) as exc:
         raise ValueError("scanner.max_scan_seconds must be a number") from exc
     if max_scan_seconds <= 0:
         raise ValueError("scanner.max_scan_seconds must be positive")
+    try:
+        scan_interval_seconds = float(
+            scanner_raw.get("scan_interval_seconds", 60))
+    except (TypeError, ValueError) as exc:
+        raise ValueError("scanner.scan_interval_seconds must be a number") \
+            from exc
+    if scan_interval_seconds <= 0:
+        raise ValueError("scanner.scan_interval_seconds must be positive")
 
     execution_mode = _parse_execution_mode(raw.get("execution_mode"))
     paper = PaperSettings.model_validate(raw.get("paper") or {})
@@ -290,6 +299,7 @@ def load_engine_config(root: Path | str | None = None,
         config_path=cfg_path,
         scan_symbols=_flatten_whitelist(symbols_section.get("whitelist")),
         max_scan_seconds=max_scan_seconds,
+        scan_interval_seconds=scan_interval_seconds,
         execution_mode=execution_mode,
         ai_signals_enabled=bool(scanner_raw.get(
             "ai_signals_enabled", raw.get("ai_signals_enabled", False))),

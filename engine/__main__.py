@@ -1204,6 +1204,7 @@ def build_engine(*, config_path: Path | str | None = None,
     scanner = ScanCycle(
         symbols=list(config.scan_symbols),
         max_scan_seconds=float(config.max_scan_seconds),
+        interval_seconds=float(config.scan_interval_seconds),
     )
 
     strategy = None

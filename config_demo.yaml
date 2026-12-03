@@ -76,7 +76,7 @@ symbols:
 
 # ── Risk Limits ──────────────────────────────────────────────────────────────
 risk:
-  risk_per_trade_pct: 1.0
+  risk_per_trade_pct: 3.0
   daily_loss_limit_pct: 3.0
   max_drawdown_pct: 10.0
   max_open_trades: 5
@@ -131,6 +131,7 @@ scanner:
   candles_required: 300
   max_scan_seconds: 10
   scan_cadence: on_new_bar
+  scan_interval_seconds: 1200
   ai_signals_enabled: true
 
 brain:
