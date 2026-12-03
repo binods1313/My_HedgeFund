@@ -177,6 +177,8 @@ class Gateway:
                  order_lookback: int = DEFAULT_ORDER_LOOKBACK,
                  max_account_reinitializes: int = 3,
                  watchdog_timeout: float = 30.0,
+                 order_send_retries: int = 3,
+                 order_send_retry_delay: float = 2.0,
                  mt5_module: Any = None,
                  journal=None):
         self.login = login
@@ -189,6 +191,11 @@ class Gateway:
         self.order_lookback = order_lookback
         self.max_account_reinitializes = max(1, int(max_account_reinitializes))
         self.watchdog_timeout = float(watchdog_timeout)
+        # Bounded retry for transient order-submit timeouts (reconcile-gated:
+        # only retried when reconciliation confirms no order/position trace, so
+        # a duplicate cannot occur).
+        self.order_send_retries = max(0, int(order_send_retries))
+        self.order_send_retry_delay = float(order_send_retry_delay)
         self._empty_account_reads = 0
         self._inflight_name: str | None = None
         self._inflight_started: float | None = None
@@ -509,9 +516,12 @@ class Gateway:
         """Submit an order, reconciling if the call times out.
 
         On timeout the order may still have executed, so this consults
-        history_orders_get() and positions_get() before concluding anything. It
-        never retries on its own: a blind retry after a timeout is how duplicate
-        positions appear.
+        history_orders_get() and positions_get() before concluding anything.
+        A blind retry after a timeout is how duplicate positions appear, so
+        retry is only attempted when reconciliation explicitly confirms there
+        is NO trace of the order (Resolution.RETRY_SAFE), and is bounded by
+        ``order_send_retries`` with a short settle delay and a connection
+        re-establish between attempts.
         """
         from engine.executor import ExecutionRejected
 
@@ -525,6 +535,31 @@ class Gateway:
         request = dict(request)
         request.setdefault("magic", self.magic)
 
+        attempts = self.order_send_retries + 1  # first attempt + retries
+        outcome: OrderResult | None = None
+        for attempt in range(1, attempts + 1):
+            outcome = self._submit_order_once(request)
+
+            # Non-retryable outcomes return immediately.
+            if outcome.resolution is not Resolution.RETRY_SAFE:
+                return outcome
+
+            # Safe-to-retry only when we still have attempts left and the
+            # connection can be re-established first.
+            if attempt >= attempts:
+                break
+            try:
+                if not self.ensure_connected(timeout=self.call_timeout):
+                    break
+            except Exception:  # noqa: BLE001 - reconnect failure stops retry
+                break
+            time.sleep(self.order_send_retry_delay)
+        assert outcome is not None  # attempts >= 1 by construction
+        return outcome
+
+    def _submit_order_once(self, request: dict) -> OrderResult:
+        """One order_send attempt, with timeout reconciliation."""
+        from engine.executor import ExecutionRejected
         try:
             result = self._submit("order_send", self._checked_order_send, request,
                                   timeout=self.call_timeout)

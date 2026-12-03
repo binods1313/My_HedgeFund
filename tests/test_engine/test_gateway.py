@@ -867,3 +867,48 @@ class TestOrderSendNormalization:
             assert req["type"] == FakeMT5.ORDER_TYPE_BUY
         finally:
             gw.stop()
+
+    def test_send_order_retries_bounded_when_no_trace(self, journal):
+        """RETRY_SAFE (no trace after timeout) is retried, bounded, and the
+        final outcome is returned only after all retries are exhausted."""
+        mt5 = FakeMT5(behaviour=BEHAVIOUR_TIMEOUT_NO_TRACE)
+        gw = make_gateway(
+            mt5, journal, order_send_retries=2, order_send_retry_delay=0.01)
+        try:
+            calls = {"n": 0}
+            original = gw._submit_order_once
+
+            def counting(*args, **kwargs):
+                calls["n"] += 1
+                return original(*args, **kwargs)
+
+            gw._submit_order_once = counting
+            result = gw.send_order({
+                "symbol": "EURUSD", "volume": 0.01, "type": "BUY"})
+            assert calls["n"] == 3  # first attempt + 2 retries
+            assert result.resolution is Resolution.RETRY_SAFE
+        finally:
+            gw.stop()
+
+    def test_send_order_does_not_retry_on_halt(self, journal):
+        """Non-retryable outcomes (HALT) return immediately, zero retries."""
+        mt5 = FakeMT5()
+        gw = make_gateway(
+            mt5, journal, order_send_retries=3, order_send_retry_delay=0.01)
+        try:
+            calls = {"n": 0}
+            original = gw._submit_order_once
+
+            def counting(*args, **kwargs):
+                calls["n"] += 1
+                return original(*args, **kwargs)
+
+            gw._submit_order_once = counting
+            # Unknown side raises ExecutionRejected inside _checked_order_send,
+            # which maps to HALT (definitely not retryable).
+            result = gw.send_order({
+                "symbol": "EURUSD", "volume": 0.01, "type": "NOT_A_SIDE"})
+            assert calls["n"] == 1
+            assert result.resolution is Resolution.HALT
+        finally:
+            gw.stop()
