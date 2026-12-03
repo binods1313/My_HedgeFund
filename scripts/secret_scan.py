@@ -169,6 +169,17 @@ _SUBSCRIPT_RE = re.compile(
     r"""^[A-Za-z_][A-Za-z0-9_.\[\]'"()]*(?:\[[^\[\]]+\])+[,)]*"""
 )
 
+# Method-call reads that fetch a value from a keyring/config/store, e.g.
+# self._keyring.require(self.name) or keyring.get("DEEPSEEK_API_KEY").
+# The value is a code path, not a literal secret. Deliberately narrow:
+# a QUOTED literal inside the call (require("sk-...")) is still a secret
+# and must not match this ".
+# Note: is_env_reference rstrips trailing ",);" before matching, so the
+# closing paren is optional here.
+_CALL_REFERENCE_RE = re.compile(
+    r"""^[A-Za-z_][A-Za-z0-9_.]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*\([^()'"]*\)?$"""
+)
+
 
 def _looks_like_credential_literal(stripped: str) -> bool:
     """Does this shape belong to a known credential format?
@@ -275,6 +286,8 @@ def is_env_reference(value: str) -> bool:
     if _VAR_NAME_RE.match(stripped):
         return True
     if _ATTR_REFERENCE_RE.match(stripped):
+        return True
+    if _CALL_REFERENCE_RE.match(stripped):
         return True
     if _SUBSCRIPT_RE.match(stripped):
         # A dict lookup like credentials["password"] names a field; it is not a

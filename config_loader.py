@@ -199,15 +199,38 @@ class TimemachineSettings(StrictModel):
     show_in_telegram: bool = True
 
 
+class LlmCrosscheckSettings(StrictModel):
+    """Second-opinion LLM crosscheck settings.
+
+    Advisory pre-approval check via Apinex. Fail-open: any error or timeout
+    is journaled and the pipeline continues unchanged. Never authorizes.
+    Gated by enabled=False by default.
+    """
+
+    enabled: bool = False
+    model: str = "free/deepseek-v4.1-flash"
+    timeout_seconds: float = Field(default=30, gt=0, le=600)
+    max_total_tokens: int = Field(default=500000, ge=0)
+
+
 class BrainSettings(StrictModel):
     """Explicit selection of the research strategy path."""
 
     mode: Literal["none", "shadow", "primary"] = "none"
+    #: Per-agent weights (agent id "01".."08"). Missing agents default to 1.0.
     weights: dict[str, float] = Field(default_factory=dict)
+    #: Minimum aggregate confidence in [0, 1] before a directional signal
+    #: is emitted. Fail-safe: below this, the brain emits HOLD/no signal.
     min_confidence: float = Field(default=0.55, ge=0, le=1)
+    #: Agents whose data source is unavailable are skipped; if every enabled
+    #: agent is skipped, the brain emits no signal (never a trade).
     timeout_seconds: float = Field(default=5.0, gt=0, le=60)
-    api_anything_endpoint: str | None = None
-    anything_llm_endpoint: str | None = None
+    #: Provider endpoints (optional). api_anything turns any website into an
+    #: API for scraping public data (macro, fundamentals, news). anything_llm
+    #: is a self-hosted LLM/RAG server used for interpretation tasks.
+    api_anything_endpoint: str | None = Field(default=None)
+    anything_llm_endpoint: str | None = Field(default=None)
+    anything_llm_key: str | None = Field(default=None)
 
 
 class AppConfig(StrictModel):

@@ -164,6 +164,9 @@ class EngineConfig:
     kronos: Any = None
     #: Time Machine settings (None = disabled). Advisory pre-approval check.
     timemachine: Any = None
+    #: Second-opinion LLM crosscheck settings (None = disabled). Advisory
+    #: and fail-open; gated by enabled=False by default.
+    llm_crosscheck: Any = None
     #: Brain strategy mode and settings.
     brain: Any = None
 
@@ -295,6 +298,12 @@ def load_engine_config(root: Path | str | None = None,
         from config_loader import TimemachineSettings
         timemachine = TimemachineSettings.model_validate(tm_raw)
 
+    llm_crosscheck = None
+    cc_raw = raw.get("llm_crosscheck")
+    if isinstance(cc_raw, dict):
+        from config_loader import LlmCrosscheckSettings
+        llm_crosscheck = LlmCrosscheckSettings.model_validate(cc_raw)
+
     from config_loader import BrainSettings
     brain = BrainSettings.model_validate(raw.get("brain", {}))
 
@@ -328,6 +337,7 @@ def load_engine_config(root: Path | str | None = None,
         ),
         kronos=kronos,
         timemachine=timemachine,
+        llm_crosscheck=llm_crosscheck,
         brain=brain,
     )
 

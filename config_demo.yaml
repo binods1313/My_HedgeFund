@@ -161,6 +161,14 @@ timemachine:
   timeout_seconds: 60
   show_in_telegram: true
 
+# Second-opinion LLM crosscheck (Apinex). Advisory, fail-open, non-authorizing.
+# Keep enabled: false unless explicitly approved — this is OFF by default.
+llm_crosscheck:
+  enabled: false
+  model: "free/deepseek-v4.1-flash"
+  timeout_seconds: 30
+  max_total_tokens: 500000
+
 # ── Trading Sessions ─────────────────────────────────────────────────────────
 sessions:
   forex:

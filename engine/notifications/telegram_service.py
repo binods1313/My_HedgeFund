@@ -69,6 +69,8 @@ class PendingTrade:
     created_at: datetime = field(default_factory=datetime.now)
     #: Optional Time Machine summary (advisory; appended to the approval message).
     timemachine: dict | None = field(default=None)
+    #: Optional second-opinion LLM crosscheck summary (advisory; fail-open).
+    crosscheck: dict | None = field(default=None)
 
     # internal tracking
     _processed: bool = field(default=False, init=False, repr=False)
@@ -181,6 +183,16 @@ def _build_approval_message(trade: PendingTrade) -> str:
         if warnings:
             tm_block += "Note: " + "; ".join(str(w) for w in warnings[:2]) + "\n"
         msg += "\n\n" + tm_block
+
+    cc = trade.crosscheck
+    if isinstance(cc, dict) and cc.get("verdict"):
+        cc_block = "🔎 Second opinion (" + str(cc.get("source", "llm")) + ")\n"
+        cc_block += f"Verdict: {cc['verdict']}\n"
+        if cc.get("reason"):
+            cc_block += f"Note: {cc['reason'][:140]}\n"
+        if cc.get("capped"):
+            cc_block += "(free-tier token budget exhausted; advisory skipped)\n"
+        msg += "\n\n" + cc_block
 
     return _markdown_v2_escape(msg)
 

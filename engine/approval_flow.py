@@ -224,6 +224,24 @@ class ApprovalFlow:
                 target=take_profit, journal=self.journal,
             )
 
+        # Second-opinion LLM crosscheck (advisory, fail-open, non-authorizing).
+        cc_summary = None
+        cc_cfg = getattr(self.config, "llm_crosscheck", None)
+        if cc_cfg is not None and getattr(cc_cfg, "enabled", False):
+            from engine.llm_crosscheck import run_crosscheck
+            cc_result = run_crosscheck(
+                cc_cfg,
+                symbol=symbol, side=side, entry=entry, sl=stop_loss,
+                tp=take_profit, reason=llm_rationale, journal=self.journal,
+            )
+            cc_summary = {
+                "verdict": cc_result.verdict,
+                "source": cc_result.source,
+                "model": cc_result.model,
+                "capped": cc_result.capped,
+                "reason": cc_result.reason[:400],
+            }
+
         trade = PendingTrade(
             trade_id=trade_id,
             symbol=symbol,
@@ -235,6 +253,7 @@ class ApprovalFlow:
             confidence=confidence,
             rationale=llm_rationale,
             timemachine=tm_summary,
+            crosscheck=cc_summary,
             risk_decision_id=risk_decision_id,
             fingerprint=fingerprint,
         )

@@ -32,6 +32,7 @@ except Exception:      # pragma: no cover - dotenv is a hard dependency, but a
 # Logical provider name -> environment variable that holds its key.
 # Adding a provider is a config change, not a code change.
 PROVIDER_ENV_VARS: Final[dict[str, str]] = {
+    "deepseek": "DEEPSEEK_API_KEY",
     "xai": "XAI_API_KEY",
     "openrouter": "OPENROUTER_API_KEY",
     "groq": "GROQ_API_KEY",
@@ -40,6 +41,7 @@ PROVIDER_ENV_VARS: Final[dict[str, str]] = {
     "agentrouter": "AGENTROUTER_API_KEY",
     "infoway": "INFOWAY_API_KEY",
     "anchor": "ANCHOR_API_KEY",
+    "apinex": "APINEX_API_KEY",
 }
 
 # The vendor SDK reads ANCHOR_API_KEY. The old name remains a fallback only.

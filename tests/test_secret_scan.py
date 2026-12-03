@@ -107,6 +107,22 @@ class TestPlaceholderAndEnvReferenceHandling:
     def test_real_literals_are_not_env_references(self, value):
         assert ss.is_env_reference(value) is False
 
+    @pytest.mark.parametrize("value", [
+        "self._keyring.require(self.name)",
+        "keyring.require(name)",
+        "self._keys.require(PROVIDER)",
+        "self._store.get(token)",
+    ])
+    def test_keyring_method_reads_are_env_references(self, value):
+        assert ss.is_env_reference(value) is True
+
+    @pytest.mark.parametrize("value", [
+        'self._keyring.require("sk-1234abcd5678efgh")',
+        'keyring.require("«redacted:gsk_…»")',
+    ])
+    def test_literal_inside_keyring_call_is_still_flagged(self, value):
+        assert ss.is_env_reference(value) is False
+
 
 class TestMasking:
 
@@ -812,11 +828,12 @@ class TestThisRepoIsClean:
             assert ss.is_placeholder(value.strip()), (
                 f".env.example has a non-placeholder value for {key}: {value}"
             )
-        assert checked == 10, (
-            f"expected 10 sensitive keys in .env.example "
+        assert checked == 12, (
+            f"expected 12 sensitive keys in .env.example "
             f"(MT5_LOGIN, MT5_PASSWORD, OPENROUTER_API_KEY, XAI_API_KEY, "
-            f"TELEGRAM_BOT_TOKEN, GROQ_API_KEY, AGENTROUTER_API_KEY, "
-            f"INFOWAY_API_KEY, ANCHOR_API_KEY, ANCHORBROWSER_API_KEY), "
+            f"TELEGRAM_BOT_TOKEN, GROQ_API_KEY, APINEX_API_KEY, "
+            f"AGENTROUTER_API_KEY, INFOWAY_API_KEY, ANCHOR_API_KEY, "
+            f"ANCHORBROWSER_API_KEY, FINANCIAL_DATASETS_API_KEY), "
             f"checked {checked}"
         )
 
