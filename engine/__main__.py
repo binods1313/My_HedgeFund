@@ -1181,6 +1181,10 @@ def build_engine(*, config_path: Path | str | None = None,
 
     risk = RiskEngine(journal)
     risk.set_magic(config.engine.magic_number)
+    # Apply the configured risk limits (risk_per_trade_pct, drift tolerance,
+    # spread cap, etc.). Without this the live path silently runs on
+    # RiskLimits() defaults.
+    risk.limits = risk.limits.from_config(config.risk.model_dump())
 
     # Keep the executor's view of state current as the machine moves.
     def sync_state(from_state: str, to_state: str, trigger: str, reason: str) -> None:
