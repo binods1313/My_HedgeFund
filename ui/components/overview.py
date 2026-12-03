@@ -131,7 +131,9 @@ def render_activity(snapshot: RunSnapshot) -> None:
 
 def render_overview(snapshot: RunSnapshot, symbols: list[str]) -> None:
     st.subheader("Command Center")
-    render_account_strip(snapshot)
+    # Account strip intentionally NOT rendered here: the global header already
+    # shows balance/equity/margin/etc at the top of every page. Rendering a
+    # second copy here duplicated those metrics on the Exchange tab.
     render_watchlist(symbols)
     left, right = st.columns([3, 2], gap="medium")
     with left:
