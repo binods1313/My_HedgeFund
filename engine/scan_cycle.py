@@ -1399,6 +1399,14 @@ class ScanCycle:
                 )
             except Exception:  # noqa: BLE001
                 pass
+            try:
+                journal.update_signal_status(
+                    decision_id=decision_id, status="SUPERSEDED",
+                    reject_reason=f"auto-execute failed: {exc}",
+                    decided_by="auto_execute_failed",
+                )
+            except Exception:  # noqa: BLE001
+                pass
             return False
 
     def _log_evaluation(self, journal, symbol, signal, bar_open_epoch,
