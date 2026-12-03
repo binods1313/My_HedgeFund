@@ -458,7 +458,9 @@ def test_auto_execute_paper_enqueues_approve_no_prompt(tmp_path):
     assert ev is not None
     sig = journal.query_one("SELECT status FROM signals WHERE symbol='EURUSD'")
     assert sig is not None
-    assert sig["status"] == "PENDING"
+    # Auto-execute decides without a human, so the row leaves PENDING
+    # immediately (EXECUTED = machine-decided, awaiting/queued fill).
+    assert sig["status"] == "EXECUTED"
 
 
 class RecordingConnector:

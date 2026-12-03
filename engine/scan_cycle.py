@@ -1346,6 +1346,20 @@ class ScanCycle:
                 )
                 out = connector.approve_and_submit(decision_id)
                 ok = isinstance(out, dict) and out.get("status") == "executed"
+                # Leave PENDING as soon as the attempt concludes: the console
+                # watcher treats PENDING as needing human action, which is
+                # wrong for machine-decided trades.
+                if ok:
+                    journal.update_signal_status(
+                        decision_id=decision_id, status="EXECUTED",
+                        decided_by="auto_execute",
+                    )
+                else:
+                    journal.update_signal_status(
+                        decision_id=decision_id, status="SUPERSEDED",
+                        reject_reason=str(out or "execution did not proceed"),
+                        decided_by="auto_execute_failed",
+                    )
                 journal.log_event(
                     "approval",
                     "AUTO_EXECUTE_EXECUTED" if ok
@@ -1362,6 +1376,12 @@ class ScanCycle:
                 "APPROVE_SIGNAL",
                 {"decision_id": decision_id, "source": "auto_execute"},
                 dedupe_key=f"APPROVE_SIGNAL:{decision_id}",
+            )
+            # Leave PENDING immediately — the machine has decided; the command
+            # handler flips it to EXECUTED on fill.
+            journal.update_signal_status(
+                decision_id=decision_id, status="EXECUTED",
+                decided_by="auto_execute",
             )
             journal.log_event(
                 "approval", "AUTO_EXECUTE_QUEUED",

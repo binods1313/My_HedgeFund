@@ -1010,6 +1010,26 @@ class Journal:
 
     # -- signals -----------------------------------------------------------
 
+    def update_signal_status(self, *, decision_id: str, status: str,
+                             reject_reason: str | None = None,
+                             decided_by: str | None = None) -> None:
+        """Transition one signal row out of PENDING (auto-execute outcome).
+
+        The desktop Telegram Console watcher treats PENDING rows as needing
+        human approval. In auto-execute mode that is wrong: once the engine
+        has attempted the fill, the row must leave PENDING — EXECUTED on a
+        fill, SUPERSEDED on a failed attempt — so no "ACTION REQUIRED"
+        notification fires for a machine-decided trade.
+        """
+        self.execute(
+            "UPDATE signals SET status=?, "
+            "reject_reason=COALESCE(?, reject_reason), "
+            "decided_by=COALESCE(?, decided_by), "
+            "decided_at=COALESCE(decided_at, ?) "
+            "WHERE decision_id=? AND status='PENDING'",
+            (status, reject_reason, decided_by, utc_now_iso(), decision_id),
+        )
+
     def record_signal(self, *, symbol: str, direction: str, score: float,
                       bar_ts: int | None,
                       decision_id: str,
