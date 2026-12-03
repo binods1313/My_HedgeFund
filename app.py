@@ -42,6 +42,11 @@ snapshot = st.session_state.get("_run_snapshot", snapshot)
 render_alert_banner(snapshot, float(load_engine_config().risk.max_total_exposure_pct))
 
 if view == TAB_LABELS[0]:
+    from ui.components.overview import render_overview
+    selected_category = st.session_state.get("asset_category")
+    symbols_for_view = config.symbols.whitelist.get(selected_category, [])
+    render_overview(snapshot, symbols_for_view)
+    st.divider()
     analytical, terminal = st.columns([7, 3], gap="medium")
     with analytical:
         chart_frame = render_chart(st.session_state.get("selected_asset"))
