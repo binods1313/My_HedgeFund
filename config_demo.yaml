@@ -84,8 +84,9 @@ risk:
   default_max_spread_points: 30
   # Signal entry is a closed-bar reference; allow execution at the live
   # quote within this tolerance (in price points) instead of demanding an
-  # exact match that a moving market can never satisfy.
-  max_entry_drift_points: 30
+  # exact match that a moving market can never satisfy. Widened to 90 for
+  # the 20-min cadence (M15 reference vs live quote at scan time).
+  max_entry_drift_points: 90
 
 # ── Confidence Engine Weights ────────────────────────────────────────────────
 confidence:
