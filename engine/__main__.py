@@ -1489,6 +1489,14 @@ def main(argv: list[str] | None = None) -> int:
             print(f"[engine] {len(result['vanished'])} position(s) closed "
                   f"externally")
 
+    # Warm-up: let the freshly-attached terminal settle its IPC before the
+    # first scan can fire an order_send. Without this, a candidate that
+    # appears seconds after startup hangs on submission (observed repeated
+    # order-submit timeouts in the first ~10s after connect, while the same
+    # terminal accepts orders fine after settling).
+    if engine.gateway is not None and engine.gateway.connected:
+        time.sleep(15)
+
     try:
         if args.once:
             engine.run_once()
