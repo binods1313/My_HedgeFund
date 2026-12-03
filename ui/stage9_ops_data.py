@@ -165,10 +165,11 @@ def read_validation_metrics() -> dict[str, Any]:
         sent = conn.execute(
             "SELECT COUNT(*) n FROM risk_decisions WHERE approved=1"
         ).fetchone()["n"]
-        # Approvals accepted = recorded human approvals (a YES/approve
-        # outcome). Count the dedicated table rather than text-matching
-        # events, which used to also match TRADE_EXECUTED_FAILED and
-        # inflated the number with failures.
+        # Approvals accepted = approval tokens issued while processing a
+        # candidate (human YES or the auto-execute path). The text-matching
+        # version used to also count TRADE_EXECUTED_FAILED. Tokens are
+        # recorded for every attempted submission; they are NOT a request
+        # for human action.
         try:
             accepted = conn.execute(
                 "SELECT COUNT(*) n FROM human_approvals"

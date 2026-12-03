@@ -80,7 +80,8 @@ def _render_metrics() -> None:
     st.caption(
         "Trades executed = broker-confirmed fills in the trade ledger "
         "(0 means no fill yet; attempts/failures are not counted). "
-        "Approvals accepted = recorded human approvals."
+        "Approvals accepted = approval tokens issued as candidates are "
+        "processed (auto-execute or manual) — not a request for your action."
     )
 
 
