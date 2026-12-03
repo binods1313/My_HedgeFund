@@ -895,7 +895,17 @@ class Gateway:
             full = int(getattr(mt5, "SYMBOL_TRADE_MODE_FULL", 4))
             for name in names:
                 info = mt5.symbol_info(name)
+                # MetaTrader5 only streams ticks for symbols present in Market
+                # Watch. A symbol that was never selected reports no tick
+                # (symbol_info_tick -> None) even while the market is open.
+                # Subscribe every watched symbol before reading its tick, and
+                # retry once if the first read still returns no tick — a
+                # freshly selected symbol may take a beat to produce one.
+                mt5.symbol_select(name, True)
                 tick = mt5.symbol_info_tick(name)
+                if tick is None or getattr(tick, "bid", None) is None:
+                    mt5.symbol_select(name, True)
+                    tick = mt5.symbol_info_tick(name)
                 trade_mode = getattr(info, "trade_mode", None) if info is not None else None
                 bar = getattr(tick, "time", None) if tick is not None else None
                 views[name] = {

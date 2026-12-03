@@ -99,6 +99,11 @@ class _MockGateway:
         self.read_history_calls.append(symbol)
         return self._df
 
+    def symbol_select(self, symbol: str, select: bool = True) -> bool:
+        # The production gateway subscribes every watched symbol in Market
+        # Watch; the stand-in just records the request.
+        return True
+
     def symbol_info(self, symbol: str):
         info = type("Info", (), {})()
         info.digits = 5

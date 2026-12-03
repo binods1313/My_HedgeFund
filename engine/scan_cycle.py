@@ -171,6 +171,11 @@ def _preload_specs(journal: Journal, risk_engine: Any,
          if name in existing:
              continue
          try:
+             # Ensure the symbol is selected in Market Watch so ticks and
+             # trade specs are actually streamed by the terminal. Without
+             # this, unsubscribed symbols (e.g. crosses and metals) report
+             # no tick and get marked stale on every scan.
+             gateway.symbol_select(symbol, True)
              info = gateway.symbol_info(symbol)
          except Exception:
              journal.log_event(
