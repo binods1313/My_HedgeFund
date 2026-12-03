@@ -227,6 +227,8 @@ def agreement_summary(path=None) -> dict:
     apinex_skip = sum(1 for r in rows if r.get("apinex_verdict") == "SKIPPED")
     cat = {}
     for r in rows:
+        if r.get("apinex_verdict") != "REJECT":
+            continue
         c = r.get("category") or "OTHER"
         cat[c] = cat.get(c, 0) + 1
     agreed = 0
