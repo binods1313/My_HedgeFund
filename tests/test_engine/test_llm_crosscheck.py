@@ -146,6 +146,13 @@ class BoomProvider:
         raise RuntimeError("boom")
 
 
+@pytest.fixture(autouse=True)
+def _hermetic_tracker(tmp_path, monkeypatch):
+    """Route the agreement tracker to a temp file for every test."""
+    import engine.llm_crosscheck as cc
+    monkeypatch.setattr(cc, "DEFAULT_AGREEMENT_FILE", tmp_path / "agreement.json")
+
+
 def test_crosscheck_disabled_by_default():
     reset_token_budget()
     cfg = _cfg(enabled=False)
@@ -216,3 +223,75 @@ def test_crosscheck_unrecognized_verdict_fails_open():
                          provider=FakeProvider(verdict="MAYBE"))
     assert out.verdict == "PASS"
     assert "unrecognized" in out.reason.lower()
+
+
+# ---------------------------------------------------------------------------
+# Policy categorization + alert severity + agreement tracker
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("reason,category", [
+    ("risk-reward is poor at 1:2", "RR"),
+    ("risk/reward poor", "RR"),
+    ("fibonacci OTE missing", "OTE"),
+    ("no OTE confluence", "OTE"),
+    ("looks like chasing momentum", "CHASE"),
+    ("illogical levels", "LEVEL"),
+    ("anything else", "OTHER"),
+    ("", "OTHER"),
+])
+def test_categorize_reject(reason, category):
+    from engine.llm_crosscheck import categorize_reject
+    assert categorize_reject(reason) == category
+
+
+def test_crosscheck_reject_rr_alerts_warning():
+    reset_token_budget()
+    journal = FakeJournal()
+    out = run_crosscheck(_cfg(), symbol="EURUSD", side="LONG", entry=1.1,
+                         sl=1.09, tp=1.12, reason="r",
+                         provider=FakeProvider(verdict="REJECT",
+                                               reason="risk-reward poor 1:1.5"),
+                         journal=journal)
+    assert out.verdict == "REJECT"
+    assert out.category == "RR"
+    assert journal.events[0]["severity"] == "WARNING"
+    assert journal.events[0]["context"]["category"] == "RR"
+
+
+def test_crosscheck_reject_non_alert_is_info():
+    reset_token_budget()
+    journal = FakeJournal()
+    out = run_crosscheck(_cfg(), symbol="EURUSD", side="LONG", entry=1.1,
+                         sl=1.09, tp=1.12, reason="r",
+                         provider=FakeProvider(verdict="REJECT",
+                                               reason="illogical levels"),
+                         journal=journal)
+    assert out.verdict == "REJECT"
+    assert out.category == "LEVEL"
+    assert journal.events[0]["severity"] == "INFO"
+
+
+def test_agreement_tracker_records_and_summarizes(tmp_path):
+    from engine.llm_crosscheck import agreement_summary
+    reset_token_budget()
+    trk_path = tmp_path / "agreement.json"
+    # two PASS rows into the custom tracker path
+    for _ in range(2):
+        run_crosscheck(_cfg(), symbol="EURUSD", side="LONG", entry=1.1,
+                       sl=1.09, tp=1.12, reason="r",
+                       provider=FakeProvider(verdict="APPROVE"),
+                       journal=FakeJournal(), tracker_path=trk_path)
+    # one REJECT(RR) row, with a DeepSeek verdict attached
+    run_crosscheck(_cfg(), symbol="USDJPY", side="LONG", entry=160.8,
+                   sl=160.7, tp=161.0, reason="r",
+                   provider=FakeProvider(verdict="REJECT",
+                                         reason="risk-reward poor"),
+                   journal=FakeJournal(), tracker_path=trk_path,
+                   deepseek_verdict="PASS")
+    summary = agreement_summary(path=trk_path)
+    assert summary["total"] == 3
+    assert summary["apinex_pass"] == 2
+    assert summary["apinex_reject"] == 1
+    assert summary["categories"].get("RR") == 1
+    assert summary["deepseek_compared"] == 1
+    assert summary["deepseek_agreed"] == 0

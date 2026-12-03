@@ -11,11 +11,16 @@ Advisory only, non-authorizing, fail-open:
     the free allowance.
   - Every invocation writes an audit record (category "llm_crosscheck")
     when a journal is supplied.
+  - Rejections are categorized (RR / OTE / CHASE / LEVEL / OTHER) and the
+    high-risk categories are logged as WARNING for human scrutiny. This is
+    a policy signal, never an auto-block.
 """
 from __future__ import annotations
 
+import json as _json
 import logging
 from dataclasses import dataclass, field
+from pathlib import Path as _Path
 from typing import Any
 
 from engine.llm_providers import ApinexProvider
@@ -25,6 +30,12 @@ logger = logging.getLogger(__name__)
 #: Free-tier one-time allowance is 10M tokens; default cap is conservative.
 DEFAULT_MAX_TOTAL_TOKENS = 500_000
 DEFAULT_MODEL = "free/deepseek-v4.1-flash"
+
+#: Reject categories that warrant human scrutiny (policy signal, not a block).
+ALERT_CATEGORIES = ("RR", "OTE")
+
+#: Where the agreement tracker accumulates rows (JSON, data/).
+DEFAULT_AGREEMENT_FILE = _Path("data") / "llm_crosscheck_agreement.json"
 
 # Process-local free-tier token budget (reset per engine start).
 _FREE_TOKENS_USED = 0
@@ -38,6 +49,21 @@ class CrosscheckResult:
     source: str = "apinex"
     capped: bool = False
     raw_verdict: str = ""
+    category: str = ""          # RR | OTE | CHASE | LEVEL | OTHER | ""
+
+
+def categorize_reject(reason: str) -> str:
+    """Classify an Apinex rejection reason into a policy category."""
+    rl = (reason or "").lower()
+    if "ote" in rl or "fibonacci" in rl:
+        return "OTE"
+    if "risk-reward" in rl or "risk/reward" in rl or "1:" in rl:
+        return "RR"
+    if "chasing" in rl or "momentum" in rl:
+        return "CHASE"
+    if "level" in rl or "position" in rl:
+        return "LEVEL"
+    return "OTHER"
 
 
 def reset_token_budget() -> None:
@@ -68,6 +94,8 @@ def run_crosscheck(
     journal: Any = None,
     provider: Any = None,
     token_budget: int | None = None,
+    tracker_path=None,
+    deepseek_verdict: str | None = None,
 ) -> CrosscheckResult:
     """Run the second-opinion crosscheck.
 
@@ -80,7 +108,6 @@ def run_crosscheck(
     if not getattr(cfg, "enabled", False):
         return CrosscheckResult(
             verdict="SKIPPED", reason="llm_crosscheck disabled", model="")
-
     model = getattr(cfg, "model", None) or DEFAULT_MODEL
     timeout = float(getattr(cfg, "timeout_seconds", 30))
     max_total = int(getattr(cfg, "max_total_tokens",
@@ -134,19 +161,110 @@ def run_crosscheck(
 
     result = CrosscheckResult(
         verdict=verdict, reason=why, model=model,
-        raw_verdict=raw_verdict, capped=False)
+        raw_verdict=raw_verdict, capped=False,
+        category=categorize_reject(why) if verdict == "REJECT" else "")
     _audit(journal, symbol, side, result)
+    _record_agreement(symbol, side, result,
+                      deepseek_verdict=deepseek_verdict, path=tracker_path)
     return result
+
+
+def _record_agreement(
+    symbol: str, side: str, result: CrosscheckResult,
+    deepseek_verdict: str | None = None, path=None,
+) -> None:
+    """Append one row to the agreement tracker (JSON, data/).
+
+    The tracker is a lightweight accumulator for the joint reliability/policy
+    note. Rows are bounded to the most recent 500. Gated by the same flag as
+    the crosscheck (run_crosscheck returns before this when disabled).
+    """
+    if result.verdict == "SKIPPED" and result.model == "":
+        # disabled -> nothing to track
+        return
+    f = _Path(path) if path is not None else DEFAULT_AGREEMENT_FILE
+    try:
+        f.parent.mkdir(parents=True, exist_ok=True)
+        rows = []
+        if f.exists():
+            try:
+                rows = _json.loads(f.read_text(encoding="utf-8"))
+                if not isinstance(rows, list):
+                    rows = []
+            except Exception:
+                rows = []
+        rows.append({
+            "ts": __import__("datetime").datetime.now().isoformat(),
+            "instrument": symbol,
+            "side": side,
+            "apinex_verdict": result.verdict,
+            "category": result.category,
+            "reason": result.reason[:400],
+            "capped": result.capped,
+            "model": result.model,
+            "deepseek_verdict": deepseek_verdict,
+        })
+        rows = rows[-500:]
+        f.write_text(_json.dumps(rows, indent=2), encoding="utf-8")
+    except Exception:
+        pass
+
+
+def agreement_summary(path=None) -> dict:
+    """Aggregate the tracker rows into counts for the joint policy note."""
+    f = _Path(path) if path is not None else DEFAULT_AGREEMENT_FILE
+    rows = []
+    if f.exists():
+        try:
+            rows = _json.loads(f.read_text(encoding="utf-8"))
+        except Exception:
+            rows = []
+    if not isinstance(rows, list):
+        rows = []
+    total = len(rows)
+    apinex_pass = sum(1 for r in rows if r.get("apinex_verdict") == "PASS")
+    apinex_reject = sum(1 for r in rows if r.get("apinex_verdict") == "REJECT")
+    apinex_skip = sum(1 for r in rows if r.get("apinex_verdict") == "SKIPPED")
+    cat = {}
+    for r in rows:
+        c = r.get("category") or "OTHER"
+        cat[c] = cat.get(c, 0) + 1
+    agreed = 0
+    compared = 0
+    for r in rows:
+        ds = r.get("deepseek_verdict")
+        if not ds or ds.startswith("ERR:"):
+            continue
+        compared += 1
+        ax = r.get("apinex_verdict")
+        if ax == "PASS" and ds == "PASS":
+            agreed += 1
+        elif ax == "REJECT" and ds == "REJECT":
+            agreed += 1
+    return {
+        "total": total,
+        "apinex_pass": apinex_pass,
+        "apinex_reject": apinex_reject,
+        "apinex_skip": apinex_skip,
+        "categories": cat,
+        "deepseek_compared": compared,
+        "deepseek_agreed": agreed,
+        "path": str(f),
+    }
 
 
 def _audit(journal, symbol: str, side: str, result: CrosscheckResult) -> None:
     if journal is None:
         return
     try:
+        severity = "INFO"
+        if result.verdict == "REJECT" and result.category in ALERT_CATEGORIES:
+            severity = "WARNING"   # policy signal for human scrutiny, not a block
         journal.log_event(
             "llm_crosscheck",
-            f"crosscheck verdict={result.verdict} ({result.source})",
-            severity="INFO",
+            f"crosscheck verdict={result.verdict} ({result.source})"
+            + (f" category={result.category}" if result.category else ""),
+            severity=severity,
             source="llm",
             context={
                 "kind": "llm_crosscheck",
@@ -157,6 +275,7 @@ def _audit(journal, symbol: str, side: str, result: CrosscheckResult) -> None:
                 "approved": result.verdict == "PASS",
                 "capped": result.capped,
                 "model": result.model,
+                "category": result.category,
                 "reason": result.reason[:400],
             },
         )
