@@ -76,10 +76,10 @@ symbols:
 
 # ── Risk Limits ──────────────────────────────────────────────────────────────
 risk:
-  risk_per_trade_pct: 3.0
-  daily_loss_limit_pct: 3.0
+  risk_per_trade_pct: 1.5
+  daily_loss_limit_pct: 2.0
   max_drawdown_pct: 10.0
-  max_open_trades: 5
+  max_open_trades: 3
   max_total_exposure_pct: 10.0
   default_max_spread_points: 30
   # Signal entry is a closed-bar reference; allow execution at the live
@@ -162,9 +162,9 @@ timemachine:
   show_in_telegram: true
 
 # Second-opinion LLM crosscheck (Apinex). Advisory, fail-open, non-authorizing.
-# Keep enabled: false unless explicitly approved — this is OFF by default.
+# Live per Binod directive 2026-12-03. Free-tier token spend capped at 500k.
 llm_crosscheck:
-  enabled: false
+  enabled: true
   model: "free/deepseek-v4.1-flash"
   timeout_seconds: 30
   max_total_tokens: 500000
@@ -220,7 +220,7 @@ live_confirmation_required: true
 # are then executed through the demo-gated connector (risk gates + demo
 # boundary still apply), capped per day so it cannot run away.
 auto_execute_held: true
-auto_execute_held_max_per_day: 10
+auto_execute_held_max_per_day: 3
 
 # ── Auto-execute (Vector-style) ────────────────────────────────────────────────
 # When on, fresh candidate signals are executed immediately through the demo-
@@ -228,7 +228,7 @@ auto_execute_held_max_per_day: 10
 # confirmation is sent AFTER the fill — no YES/NO prompt first. Off keeps
 # ask-first approval (the operator's YES/NO/HOLD flow).
 auto_execute_on_signal: true
-auto_execute_on_signal_max_per_day: 10
+auto_execute_on_signal_max_per_day: 3
 
 # ── Engine ────────────────────────────────────────────────────────────────────
 engine:
