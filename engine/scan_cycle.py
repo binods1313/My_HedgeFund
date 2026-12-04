@@ -51,6 +51,10 @@ _DRIFT_BLOCKED = "DRIFT_BLOCKED"
 _STRATEGY_NO_SIGNAL = "STRATEGY_NO_SIGNAL"
 _STOP_QUALITY = "stop_quality"
 _MISSING_TICK_SPEC = "MISSING_TICK_SPEC"
+#: Risk pre-check outcome when the engine has no equity baseline yet (e.g.
+#: first scan right after start). Distinct from a real rejection: the cycle
+#: skips the signal entirely instead of writing a REJECTED row.
+_RISK_NOT_READY = "NOT_READY_EQUITY"
 
 # Deterministic UUID5 namespace for signal decision IDs.
 _SIGNAL_NAMESPACE = uuid.UUID("6ba7b810-9dad-11d1-80b4-00c04fd430c8")
@@ -370,8 +374,11 @@ class ScanCycle:
 
             equity = float(getattr(engine.account, "equity", 0.0) or 0.0)
             if equity <= 0:
-                return 0.0, _RISK_PRECHECK_FAILED, \
-                    ["equity unknown; cannot size"]
+                # No equity baseline yet (e.g. very first scan after start).
+                # Skip rather than reject — a REJECTED row here would be a
+                # false negative and pollute the candidate feed.
+                return 0.0, _RISK_NOT_READY, \
+                    ["equity not ready; skipping"]
 
             try:
                 _limits = getattr(risk_engine, "limits", None)
@@ -968,6 +975,10 @@ class ScanCycle:
             volume, risk_reason, risk_reasons = build_order_intent(
                 symbol, direction, entry_price, stop_loss, view,
             )
+            if risk_reason == _RISK_NOT_READY:
+                # Not ready (no equity baseline yet). Skip the signal without
+                # writing a REJECTED row; retry next cycle.
+                return 0
             if risk_reason:
                 self._write_signal_row(
                     journal, symbol, direction, signal, bar_ts,
