@@ -27,7 +27,7 @@ from engine.llm_types import (
 )
 
 logger = logging.getLogger(__name__)
-PROVIDER_ORDER = ("deepseek", "agentrouter", "openrouter", "groq", "apinex")
+PROVIDER_ORDER = ("deepseek", "apinex", "agentrouter", "openrouter", "groq")
 DEFAULT_TIMEOUT_SECONDS = 10.0
 DEFAULT_RETRIES = 2
 
@@ -54,10 +54,10 @@ class ProviderRouter:
             raise ValueError("retries must be a non-negative integer")
         configured = providers if providers is not None else {
             "deepseek": DeepSeekProvider(),
+            "apinex": ApinexProvider(),
             "agentrouter": AgentRouterProvider(),
             "openrouter": OpenRouterProvider(),
             "groq": GroqProvider(),
-            "apinex": ApinexProvider(),
         }
         unknown = set(configured) - set(PROVIDER_ORDER)
         if unknown:
