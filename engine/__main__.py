@@ -1104,7 +1104,9 @@ def build_engine(*, config_path: Path | str | None = None,
     # verifies. The configured fingerprint comes from the environment, so a
     # terminal logged into a different account fails here rather than after it
     # has already written telemetry into someone else's journal.
-    expected_account = gateway.account_info() if gateway.connected else None
+    expected_account = getattr(gateway, "_attach_account", None)
+    if expected_account is None and gateway.connected:
+        expected_account = gateway.account_info()
     guard = AccountGuard(
         journal=journal,
         configured=Fingerprint(
@@ -1140,6 +1142,42 @@ def build_engine(*, config_path: Path | str | None = None,
                 "reconcile", "foreign position scan failed",
                 severity="WARNING",
                 context={"error": f"{type(exc).__name__}: {exc}"})
+
+    # Preflight network ritual: probe LLM/Telegram reachability once at boot
+    # and journal it. Fail-open — a blip is logged, never fatal to startup.
+    try:
+        from engine.preflight import network_preflight
+        from engine.keys import keyring
+        import requests
+
+        def _health(name):
+            try:
+                k = keyring()
+                if not k.is_configured(name):
+                    return True, "not configured (skipped)"
+                api_key = k.require(name)
+                base = {
+                    "deepseek": "https://api.deepseek.com/models",
+                    "apinex": "https://api.apinex.bond/v1/models",
+                    "telegram": "https://api.telegram.org",
+                }.get(name)
+                if not base:
+                    return True, "no health probe defined"
+                r = requests.get(base, headers={"Authorization": f"Bearer {api_key}"},
+                                 timeout=8)
+                return (200 <= r.status_code < 300, f"HTTP {r.status_code}")
+            except Exception as exc:
+                return False, f"{type(exc).__name__}: {exc}"
+
+        network_preflight(
+            {"deepseek": lambda: _health("deepseek"),
+             "apinex": lambda: _health("apinex"),
+             "telegram": lambda: _health("telegram")},
+            journal, phase="boot")
+    except Exception as exc:   # noqa: BLE001 - preflight must never block start
+        journal.log_event(
+            "preflight_network", f"network preflight failed: {exc}",
+            severity="WARNING", source="preflight")
 
         # Mirror the fingerprint onto engine_state so the account strip and the
         # state row are read together. journal_account stays authoritative.

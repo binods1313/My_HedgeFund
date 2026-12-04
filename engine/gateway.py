@@ -201,6 +201,9 @@ class Gateway:
         self._inflight_started: float | None = None
         self._stall_logged = False
         self._reconnect_requested = False
+        #: Account read at attach and reused by startup verification (avoids a
+        #: second, racy account_info read immediately after connect).
+        self._attach_account = None
 
         # Injected for tests. In production this is the real module, imported
         # lazily inside the owner thread.
@@ -411,6 +414,30 @@ class Gateway:
                         self.status.connected = False
                         self._schedule_backoff()
                         return False
+
+                # Preflight identity hard-anchor: never mark connected when the
+                # attached terminal is on a different account. This stops the
+                # engine from trading (or writing telemetry) on the wrong
+                # account after a reconnect, whichever MT5 instance the DLL
+                # attached to. Read the account once; reuse that same object
+                # for the cached attach-account below so startup verification
+                # does not issue a second, racy read.
+                from engine.preflight import verify_account_identity
+                try:
+                    attach_account = mt5.account_info()
+                except Exception:
+                    attach_account = None
+                id_ok, id_reason = verify_account_identity(
+                    mt5, self.login, self.server, journal=self.journal,
+                    phase="attach", account=attach_account)
+                if not id_ok:
+                    self.status.last_error = id_reason
+                    self.status.connected = False
+                    mt5.shutdown()
+                    self._schedule_backoff()
+                    return False
+
+                self._attach_account = attach_account
 
                 self.status.connected = True
                 self.status.last_error = ""

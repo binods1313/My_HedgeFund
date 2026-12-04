@@ -26,7 +26,7 @@ from tests.test_engine.fake_mt5 import FakeMT5, FakeSymbolInfo, FakeTick
 
 # Synthetic credentials for the fake terminal (same convention as
 # test_gateway.py: never a real credential shape).
-TEST_LOGIN = 999999998
+TEST_LOGIN = 999999999
 TEST_SECRET = "synthetic"
 TEST_SERVER = "MetaQuotes-Demo"
 
