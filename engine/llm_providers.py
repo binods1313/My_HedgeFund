@@ -94,6 +94,8 @@ class _ChatCompletionsProvider:
         self._keyring = keyring_ or keyring()
         self._http_post = http_post or requests.post
         self._http_get = http_get or requests.get
+        #: Usage blob (prompt/completion/total tokens) from the last completion.
+        self._last_usage: dict | None = None
 
     def validate_trade(
         self, payload: Mapping[str, Any], *, timeout: float
@@ -224,6 +226,16 @@ class _ChatCompletionsProvider:
             raise ProviderResponseInvalid(
                 f"{self.name} returned an invalid JSON envelope"
             ) from None
+
+        # Token/spend accounting: record the API-reported usage for every
+        # successful completion (best effort, never raises). This is also the
+        # per-call token count source for daily/monthly spend reports.
+        self._last_usage = envelope.get("usage")
+        try:
+            from engine.llm_spend import record_usage
+            record_usage(self.name, self.model, self._last_usage)
+        except Exception:
+            pass
 
         content = self._extract_content(envelope)
         try:
