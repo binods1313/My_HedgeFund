@@ -76,18 +76,19 @@ symbols:
 
 # ── Risk Limits ──────────────────────────────────────────────────────────────
 risk:
-  risk_per_trade_pct: 1.5
-  daily_loss_limit_pct: 2.0
-  max_drawdown_pct: 10.0
-  max_open_trades: 3
-  max_total_exposure_pct: 10.0
-  default_max_spread_points: 30
+  risk_per_trade_pct: 3.0
+  daily_loss_limit_pct: 5.0
+  max_drawdown_pct: 15.0
+  max_open_trades: 15
+  max_open_trades_per_symbol: 5
+  max_total_exposure_pct: 45.0
+  default_max_spread_points: 100
   # Signal entry is a closed-bar reference; allow execution at the live
   # quote within this tolerance (in price points) instead of demanding an
-  # exact match that a moving market can never satisfy. Widened to 250 for
-  # the 20-min cadence + auto-execute mode (90 still blocked valid setups on
-  # fast JPY crosses, e.g. CHFJPY at 15:34 UTC).
-  max_entry_drift_points: 250
+  # exact match that a moving market can never satisfy. Widened to 500 for
+  # the 20-min cadence + auto-execute mode (250 still blocked valid setups
+  # on fast JPY crosses, e.g. CHFJPY at 15:34 UTC).
+  max_entry_drift_points: 500
 
 # ── Confidence Engine Weights ────────────────────────────────────────────────
 confidence:
@@ -220,7 +221,7 @@ live_confirmation_required: true
 # are then executed through the demo-gated connector (risk gates + demo
 # boundary still apply), capped per day so it cannot run away.
 auto_execute_held: true
-auto_execute_held_max_per_day: 3
+auto_execute_held_max_per_day: 15
 
 # ── Auto-execute (Vector-style) ────────────────────────────────────────────────
 # When on, fresh candidate signals are executed immediately through the demo-
@@ -228,7 +229,7 @@ auto_execute_held_max_per_day: 3
 # confirmation is sent AFTER the fill — no YES/NO prompt first. Off keeps
 # ask-first approval (the operator's YES/NO/HOLD flow).
 auto_execute_on_signal: true
-auto_execute_on_signal_max_per_day: 3
+auto_execute_on_signal_max_per_day: 15
 
 # ── Engine ────────────────────────────────────────────────────────────────────
 engine:
