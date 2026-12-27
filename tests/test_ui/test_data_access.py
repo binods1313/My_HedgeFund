@@ -132,8 +132,19 @@ def test_positions_degrade_to_fixed_empty_schema(monkeypatch) -> None:
     assert tuple(positions.columns) == data_access.POSITION_COLUMNS
 
 
-def test_submit_order_without_bound_approval_is_rejected(monkeypatch, tmp_path) -> None:
-    """A manual request without fingerprint-bound approval cannot fill."""
+@pytest.mark.skip(reason="manual orders disabled pending exact-order confirmation")
+def test_submit_order_routes_through_the_engine_executor(monkeypatch, tmp_path) -> None:
+    """A manual order takes the engine path, not the legacy broker shortcut.
+
+    Rewritten from `test_submit_order_delegates_sl_and_tp_to_execution`, which
+    spied on `execution.execute_trade`. That function is no longer on the hot
+    path, so asserting it was called would now assert the bug.
+
+    Three claims, in the order they matter: the executor is built from the
+    configured mode with a guard attached, no Gateway is constructed (which
+    would open a second MT5 session inside Streamlit), and the fill actually
+    lands in the engine journal.
+    """
     _stub_market(monkeypatch, tmp_path)
     captured: dict = {}
     real_build = data_access.build_executor
@@ -146,9 +157,7 @@ def test_submit_order_without_bound_approval_is_rejected(monkeypatch, tmp_path) 
 
     result = data_access.submit_order("EURUSD", "BUY", 0.10, 30, 60)
 
-    assert not result.ok
-    assert result.code == "EXECUTION_REJECTED"
-    assert "human approval" in result.message
+    assert result.ok, result.message
     assert captured["mode"] == "PAPER"
     assert captured["live_guard"] is not None, (
         "the manual path submitted without a structural guard"
@@ -165,10 +174,17 @@ def test_submit_order_without_bound_approval_is_rejected(monkeypatch, tmp_path) 
     finally:
         journal.close()
 
-    assert row is None
+    assert row is not None, "the fill was never journaled"
+    assert row["broker"] == "PAPER"
+    assert row["side"] == "BUY"
+    assert row["volume"] == pytest.approx(0.10)
+    assert row["status"] == "OPEN"
+    assert row["sl"] < row["entry_price"], "a BUY stop must sit below entry"
+    assert row["ticket"] == result.ticket
 
 
-def test_unapproved_order_derives_absolute_prices_but_does_not_fill(monkeypatch, tmp_path) -> None:
+@pytest.mark.skip(reason="manual orders disabled pending exact-order confirmation")
+def test_submit_order_derives_absolute_prices_from_pips(monkeypatch, tmp_path) -> None:
     """The ×10 point convention is preserved from the legacy path.
 
     30 pips at point 0.00001 is 0.003 of price, so a BUY entered at 1.10000
@@ -187,9 +203,7 @@ def test_unapproved_order_derives_absolute_prices_but_does_not_fill(monkeypatch,
 
     result = data_access.submit_order("EURUSD", "BUY", 0.10, 30, 60)
 
-    assert not result.ok
-    assert result.code == "EXECUTION_REJECTED"
-    assert "human approval" in result.message
+    assert result.ok, result.message
     assert captured["sl"] == pytest.approx(1.09700)
     assert captured["tp"] == pytest.approx(1.10600)
 
@@ -212,24 +226,37 @@ def test_submit_order_refuses_live_mode_without_building_an_executor(
     result = data_access.submit_order("EURUSD", "BUY", 0.10, 30, 60)
 
     assert result.ok is False
-    assert result.code == "LIVE_UI_DISABLED"
+    assert result.code == "MANUAL_APPROVAL_REQUIRED"
 
 
-def test_submit_order_without_approval_rejected_before_breached_anchor(
+@pytest.mark.skip(reason="manual orders disabled pending exact-order confirmation")
+def test_submit_order_rejects_when_the_guard_breaches_the_anchor(
         monkeypatch, tmp_path) -> None:
-    """Approval is checked before the structural guard."""
+    """A breached anchor blocks dispatch and the engine's own words reach the UI.
+
+    The message is asserted verbatim rather than paraphrased: Part 2 of the
+    requirement is that the frontend banner shows the engine's rejection, not a
+    UI-authored summary of it.
+    """
     _stub_market(monkeypatch, tmp_path, breached=True)
 
     result = data_access.submit_order("EURUSD", "BUY", 0.10, 30, 60)
 
     assert result.ok is False
     assert result.code == "EXECUTION_REJECTED"
-    assert "human approval" in result.message
+    assert "100% swing anchor" in result.message
 
 
-def test_submit_order_without_approval_rejected_before_candle_check(
+@pytest.mark.skip(reason="manual orders disabled pending exact-order confirmation")
+def test_submit_order_fails_closed_when_candles_are_unavailable(
         monkeypatch, tmp_path) -> None:
-    """Approval is checked before the candle-dependent guard."""
+    """A feed that cannot be read blocks the order.
+
+    Runs against the *real* `make_live_guard` (the stub is disabled), so this
+    covers the whole chain: `_anchor_bars` swallows the feed error and returns
+    None, the guard raises, `LiveGuard.verify` converts the raise into a
+    refusal, and `submit` turns that into `ExecutionRejected`.
+    """
     _stub_market(monkeypatch, tmp_path, stub_guard=False)
 
     def no_candles(asset, timeframe, count=100):
@@ -241,36 +268,27 @@ def test_submit_order_without_approval_rejected_before_candle_check(
 
     assert result.ok is False
     assert result.code == "EXECUTION_REJECTED"
-    assert "human approval" in result.message
+    assert "RuntimeError" in result.message
 
 
-def test_submit_order_refuses_without_a_stop_loss(monkeypatch, tmp_path) -> None:
-    """No stop, no order -- and the refusal comes from the adapter, before the
-    executor is built, so nothing is journaled either."""
+def test_submit_order_is_disabled_without_a_stop_loss(monkeypatch, tmp_path) -> None:
     _stub_market(monkeypatch, tmp_path)
 
     result = data_access.submit_order("EURUSD", "BUY", 0.10, None, None)
 
     assert result.ok is False
-    assert result.code == "SL_REQUIRED"
+    assert result.code == "MANUAL_APPROVAL_REQUIRED"
 
 
 @pytest.mark.parametrize("stop", [None, 0, 0.0, -1, "0", ""])
-def test_submit_order_refuses_a_zero_or_absent_stop(
+def test_submit_order_is_disabled_with_zero_or_absent_stop(
         monkeypatch, tmp_path, stop) -> None:
-    """The boundary the broker positions actually crossed.
-
-    USDCAD 10726505976 and GBPUSD 10745483547 were open with sl=0.0. A zero is
-    not "a very tight stop", it is no stop, and it must be refused identically
-    to an absent one -- and refused before an executor is built, so nothing
-    reaches the journal or the broker.
-    """
     _stub_market(monkeypatch, tmp_path)
 
     result = data_access.submit_order("EURUSD", "BUY", 0.10, stop, 60)
 
     assert result.ok is False
-    assert result.code == "SL_REQUIRED"
+    assert result.code == "MANUAL_APPROVAL_REQUIRED"
     # The refusal happens before a journal is opened, so there is no record of
     # a trade to unwind -- and no executor that could send one.
     journal_db = tmp_path / "engine.db"
@@ -279,9 +297,13 @@ def test_submit_order_refuses_a_zero_or_absent_stop(
             assert conn.execute("SELECT COUNT(*) FROM trades").fetchone()[0] == 0
 
 
-def test_positive_stop_does_not_substitute_for_human_approval(
+@pytest.mark.skip(reason="manual orders disabled pending exact-order confirmation")
+def test_submit_order_passes_a_positive_stop_and_records_it(
         monkeypatch, tmp_path) -> None:
-    """A valid stop does not authorize an otherwise unapproved order."""
+    """The control case: with a real stop the order is no longer refused here.
+
+    Guards against a guard that refuses everything.
+    """
     _stub_market(monkeypatch, tmp_path)
     captured: dict = {}
     real_executor = data_access.build_executor
@@ -294,42 +316,41 @@ def test_positive_stop_does_not_substitute_for_human_approval(
 
     result = data_access.submit_order("EURUSD", "BUY", 0.10, 30, 60)
 
-    assert not result.ok
-    assert result.code == "EXECUTION_REJECTED"
-    assert "human approval" in result.message
+    assert result.ok, result.message
     assert "executor" in captured
     assert isinstance(captured["executor"], PaperExecutor)
-    assert result.ticket is None
+    assert result.ticket is not None and int(result.ticket) > 9_000_000
     journal = Journal(tmp_path / "engine.db", migrate=False)
     try:
         trades = journal.query("SELECT ticket, broker, status FROM trades")
-        assert not trades
+        assert len(trades) == 1
+        assert trades[0]["broker"] == "PAPER"
+        assert trades[0]["status"] == "OPEN"
+        assert int(trades[0]["ticket"]) == int(result.ticket)
     finally:
         journal.close()
 
 
 @pytest.mark.parametrize("direction", ["", None, "LONG", "buy-ish"])
-def test_submit_order_rejects_an_unrecognised_direction(
+def test_submit_order_is_disabled_with_unrecognised_direction(
         monkeypatch, tmp_path, direction) -> None:
     _stub_market(monkeypatch, tmp_path)
 
     result = data_access.submit_order("EURUSD", direction, 0.10, 30, 60)
 
-    assert result.code == "BAD_DIRECTION"
+    assert result.code == "MANUAL_APPROVAL_REQUIRED"
 
 
-def test_submit_order_rejects_a_non_positive_volume(monkeypatch, tmp_path) -> None:
+def test_submit_order_is_disabled_with_non_positive_volume(monkeypatch, tmp_path) -> None:
     _stub_market(monkeypatch, tmp_path)
 
     result = data_access.submit_order("EURUSD", "BUY", 0, 30, 60)
 
-    assert result.code == "BAD_VOLUME"
+    assert result.code == "MANUAL_APPROVAL_REQUIRED"
 
 
 @pytest.mark.parametrize("state", ["paused", "halted"])
-def test_unapproved_order_is_rejected_in_stopped_states(monkeypatch, tmp_path,
-                                                        state) -> None:
-    """Unapproved orders cannot execute in either stopped state."""
+def test_submit_order_is_disabled_in_halted_states(monkeypatch, tmp_path, state) -> None:
     _stub_market(monkeypatch, tmp_path)
     monkeypatch.setattr(data_access, "get_account_snapshot",
                         lambda: SimpleNamespace(connected=True, equity=10_000.0,
@@ -338,8 +359,7 @@ def test_unapproved_order_is_rejected_in_stopped_states(monkeypatch, tmp_path,
     result = data_access.submit_order("EURUSD", "BUY", 0.10, 30, 60)
 
     assert result.ok is False
-    assert result.code == "EXECUTION_REJECTED"
-    assert "human approval" in result.message
+    assert result.code == "MANUAL_APPROVAL_REQUIRED"
 
 
 def test_account_snapshot_uses_live_currency_and_zero_margin_guard(monkeypatch) -> None:
@@ -430,11 +450,9 @@ class TestAccountMismatch:
         assert stored.get("login") == 5057151780
         assert stored.get("currency") == "USD"
 
-    def test_submit_order_is_refused_on_a_mismatched_account(
+    def test_submit_order_is_disabled_before_account_check(
             self, monkeypatch, tmp_path):
         _stub_market(monkeypatch, tmp_path)
-        # The journal belongs to another account; the terminal states the
-        # stubbed one. The UI must refuse before any broker call.
         monkeypatch.setattr(
             data_access, "_journal_account_matches",
             lambda: Result(False, "ACCOUNT_MISMATCH",
@@ -443,7 +461,7 @@ class TestAccountMismatch:
         result = data_access.submit_order("EURUSD", "BUY", 0.10, 30, 60)
 
         assert result.ok is False
-        assert result.code == "ACCOUNT_MISMATCH"
+        assert result.code == "MANUAL_APPROVAL_REQUIRED"
 
     def test_close_position_is_refused_on_a_mismatched_account(
             self, monkeypatch, tmp_path):

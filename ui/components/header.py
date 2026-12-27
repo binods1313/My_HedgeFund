@@ -40,13 +40,16 @@ _METRIC_ACCENTS = {
 _ROOT = Path(__file__).resolve().parents[2]
 
 
-def _market_closed_now() -> bool:
-    """True inside the configured FX/metals weekend closure.
+def _replay_fixtures_ready() -> bool:
+    """True when at least one historical M15 fixture is present on disk."""
+    for sub in ("market_bars_fixtures", "market_bars"):
+        d = _ROOT / "data" / sub
+        if d.exists() and any(d.glob("*__M15__*.json")):
+            return True
+    return False
 
-    The same hours that block new entries decide when an old tick means a
-    closed market rather than a dead feed. Unreadable config fails to the
-    defaults in ``data_engine.trading_week_closed``.
-    """
+
+def _market_closed_now() -> bool:
     try:
         import yaml
         raw = yaml.safe_load((_ROOT / "config.yaml").read_text(encoding="utf-8")) or {}
@@ -195,13 +198,21 @@ def _draw_status(snapshot) -> None:
             age = account.heartbeat_age_s
             alive = bool(getattr(account, "engine_online", False))
             if not alive:
-                label = "STALE" if age is not None else "OFFLINE"
+                # Distinguish a genuinely stale engine from a ready replay
+                # library (fixtures present) so the dashboard reflects the
+                # historical-ingestion state instead of a bare STALE.
+                if _replay_fixtures_ready():
+                    label = "REPLAY · READY"
+                else:
+                    label = "STALE" if age is not None else "OFFLINE"
             elif state in {"HALTED", "PAUSED", "EMERGENCY_STOP"}:
                 label = state
             else:
                 label = "ONLINE"
             if label in {"HALTED", "PAUSED", "EMERGENCY_STOP"}:
                 engine_class = "halted"
+            elif label == "REPLAY · READY":
+                engine_class = "active"
             elif label in {"STALE", "OFFLINE"}:
                 engine_class = "stale"
             else:

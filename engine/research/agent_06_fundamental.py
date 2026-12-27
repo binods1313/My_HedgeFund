@@ -1,14 +1,22 @@
-"""06 FundamentalAgent - via Dexter adapter behind interface"""
+"""06 FundamentalAgent - evaluates real historical macro data, coverage-aware.
 
+Deprecated (2026-11-10): the previous contract defaulted missing fields to 0
+("healthy"), which produced an optimistic STRONG label even with no data.
+This version scores only the macro fields actually supplied (PIT-gated from
+the World Bank / FRED fixture library) and reports coverage explicitly. No
+data => N/A (fail-open), never an invented healthy score.
+"""
 from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any
 
-
 AGENT_ID = "06"
 AGENT_NAME = "Fundamental Agent"
 LAYER = "RESEARCH"
+
+# Component weights (each maps to a 0..25 sub-score; total scale = 100).
+_FIELDS = ("growth_rate", "inflation_rate", "unemployment", "debt_to_gdp")
 
 
 @dataclass(frozen=True)
@@ -25,49 +33,49 @@ class AgentResult:
     latency_ms: float
 
 
-def run(context: dict[str, Any]) -> AgentResult:
-    """Analyze fundamental data via Dexter adapter.
+def _wrap_na(context, reason: str) -> AgentResult:
+    return AgentResult(AGENT_ID, AGENT_NAME, LAYER, None, "N/A", 0.0,
+                       {}, False, reason, context.get("latency_ms", 0.0))
 
-    Returns:
-        - score: 0-100 fundamental strength score
-        - label: "STRONG" | "FAIR" | "WEAK" | "N/A"
-        - confidence: based on data availability and recency
-    """
+
+def _component_score(field: str, value: float) -> float:
+    """0..25 sub-score; healthy reference points per field."""
+    if field == "growth_rate":
+        return max(0.0, min(25.0, 25.0 + value * 5.0))
+    if field == "inflation_rate":
+        return max(0.0, min(25.0, 25.0 - value * 3.0))
+    if field == "unemployment":
+        return max(0.0, min(25.0, 25.0 - value * 2.0))
+    if field == "debt_to_gdp":
+        return max(0.0, min(25.0, 25.0 - value * 0.4))
+    return 0.0
+
+
+def run(context: dict[str, Any]) -> AgentResult:
     try:
         fundamental_data = context.get("fundamental_data", {})
-        if not fundamental_data:
-            return AgentResult(
-                agent_id=AGENT_ID,
-                name=AGENT_NAME,
-                layer=LAYER,
-                score=None,
-                label="N/A",
-                confidence=0.0,
-                features={},
-                ok=False,
-                error="no fundamental data",
-                latency_ms=context.get("latency_ms", 0.0),
-            )
+        if not isinstance(fundamental_data, dict) or not fundamental_data:
+            return _wrap_na(context, "no fundamental data")
 
-        # Extract key fundamental metrics
-        # This is a simplified adapter - in production would call Dexter API
-        growth_rate = fundamental_data.get("growth_rate", 0)
-        inflation_rate = fundamental_data.get("inflation_rate", 0)
-        unemployment = fundamental_data.get("unemployment", 0)
-        debt_to_gdp = fundamental_data.get("debt_to_gdp", 0)
+        present: dict[str, float] = {}
+        for field in _FIELDS:
+            raw = fundamental_data.get(field)
+            if raw is None:
+                continue
+            try:
+                value = float(raw)
+            except (TypeError, ValueError):
+                continue
+            if value == value:  # skip NaN
+                present[field] = value
 
-        # Calculate composite fundamental score
-        # Healthy growth > 2%, inflation < 3%, unemployment < 6%, debt < 60% of GDP
-        score_components = {
-            "growth": max(0, min(25, 25 + growth_rate * 5)),  # 25-50 points
-            "inflation": max(0, min(25, 25 - inflation_rate * 3)),  # 25-0 points
-            "unemployment": max(0, min(25, 25 - unemployment * 2)),  # 25-0 points
-            "debt": max(0, min(25, 25 - debt_to_gdp * 0.4)),  # 25-0 points
-        }
+        if not present:
+            return _wrap_na(context, "no usable fundamental metrics")
 
-        total_score = sum(score_components.values())
+        components = {f: _component_score(f, v) for f, v in present.items()}
+        total_score = round(sum(components.values()) / len(components) / 25.0 * 100.0, 1)
+        coverage = len(present) / len(_FIELDS)
 
-        # Determine label
         if total_score >= 75:
             label = "STRONG"
         elif total_score >= 50:
@@ -77,40 +85,18 @@ def run(context: dict[str, Any]) -> AgentResult:
         else:
             label = "N/A"
 
-        confidence = min(1.0, 0.5 + 0.05 * sum(1 for v in score_components.values() if v > 10))
+        confidence = round(min(1.0, 0.5 + 0.125 * len(present)), 2)
 
         features = {
-            "growth_rate": growth_rate,
-            "inflation_rate": inflation_rate,
-            "unemployment": unemployment,
-            "debt_to_gdp": debt_to_gdp,
-            "score_components": score_components,
-            "detail": f"Growth: {growth_rate:.1f}%, Inflation: {inflation_rate:.1f}%, Unemployment: {unemployment:.1f}%, Debt/DP: {debt_to_gdp:.1f}%",
+            "coverage": round(coverage, 2),
+            "present_fields": sorted(present),
+            "missing_fields": [f for f in _FIELDS if f not in present],
+            "values": {f: round(v, 3) for f, v in present.items()},
+            "score_components": {f: round(v, 2) for f, v in components.items()},
         }
-
-        return AgentResult(
-            agent_id=AGENT_ID,
-            name=AGENT_NAME,
-            layer=LAYER,
-            score=round(total_score, 1),
-            label=label,
-            confidence=round(confidence, 2),
-            features=features,
-            ok=True,
-            error=None,
-            latency_ms=context.get("latency_ms", 0.0),
-        )
-
+        return AgentResult(AGENT_ID, AGENT_NAME, LAYER, total_score, label,
+                           confidence, features, True, None,
+                           context.get("latency_ms", 0.0))
     except Exception as e:
-        return AgentResult(
-            agent_id=AGENT_ID,
-            name=AGENT_NAME,
-            layer=LAYER,
-            score=None,
-            label="ERROR",
-            confidence=0.0,
-            features={},
-            ok=False,
-            error=str(e),
-            latency_ms=context.get("latency_ms", 0.0),
-        )
+        return AgentResult(AGENT_ID, AGENT_NAME, LAYER, None, "ERROR", 0.0,
+                           {}, False, str(e), context.get("latency_ms", 0.0))

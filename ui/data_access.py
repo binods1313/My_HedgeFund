@@ -666,21 +666,11 @@ def _journal_account_matches() -> Result | None:
 def submit_order(asset: str, direction: str, lots: float,
                  sl: float | None = None, tp: float | None = None,
                  *, leg: Any = None) -> Result:
-    """Submit through the institutional Executor, never the broker directly.
+    """Refuse dashboard manual orders until exact-order confirmation exists."""
+    return Result(False, "MANUAL_APPROVAL_REQUIRED",
+                  "Dashboard manual orders are disabled until exact-order "
+                  "confirmation is available.")
 
-    Every manual order from the Exchange tab now takes the same path an
-    automated one does: the RiskEngine approves it with a real `RiskApproval`,
-    a `LiveGuard` re-checks the 100% swing anchor at the instant of dispatch,
-    and the fill is journaled. The legacy `execution.execute_trade` shortcut is
-    no longer reachable from this module.
-
-    `leg` is the structural anchor the intent was built on, when the caller has
-    one (the AI Signals path does). Without it the anchor is re-derived from a
-    fresh snapshot, so a hand-entered order is checked against the structure
-    that exists now rather than skipped.
-
-    The `Result` contract is unchanged, so call sites do not have to care.
-    """
     side = str(direction or "").upper()
     if side not in {"BUY", "SELL"}:
         return Result(False, "BAD_DIRECTION",

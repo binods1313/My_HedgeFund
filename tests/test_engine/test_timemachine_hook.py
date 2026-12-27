@@ -84,16 +84,34 @@ def _kinds(journal, category="timemachine"):
 
 @pytest.mark.skipif(not EURUSD_CACHE.exists(), reason="requires EURUSD M15 cache")
 def test_run_timemachine_integration(tmp_path):
+    # Deterministic: pin the stamp inside the fixture's bar range (the M15
+    # cache spans 2026-09-07..2026-11-04). The wall-clock default makes the
+    # test depend on "today" being inside the cache, which fails as the cache
+    # ages. Explicit stamp removes the time-bomb while preserving assertions.
     journal = Journal(tmp_path / "tm.db")
     summary = asyncio.run(run_timemachine(
         tm_cfg(replays=200),
         symbol="EURUSD", direction="BUY", entry=1.1175, stop=1.1169,
-        target=1.1187, journal=journal,
+        target=1.1187, stamp="2026-11-03T12:00:00Z", journal=journal,
     ))
     assert summary is not None
     assert summary["verdict"] is not None
     assert summary["p_target"] is not None
     assert "timemachine_ok" in _kinds(journal)
+
+
+@pytest.mark.skipif(not EURUSD_CACHE.exists(), reason="requires EURUSD M15 cache")
+def test_run_timemachine_out_of_range_is_fail_open(tmp_path):
+    # A stamp past the fixture's last bar must fail open: returns None and
+    # journals an error. It must not raise.
+    journal = Journal(tmp_path / "tm_out.db")
+    summary = asyncio.run(run_timemachine(
+        tm_cfg(replays=200),
+        symbol="EURUSD", direction="BUY", entry=1.1175, stop=1.1169,
+        target=1.1187, stamp="2027-01-01T12:00:00Z", journal=journal,
+    ))
+    assert summary is None
+    assert "timemachine_error" in _kinds(journal)
 
 
 def test_run_timemachine_fail_open(tmp_path, monkeypatch):

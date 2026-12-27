@@ -25,6 +25,7 @@ from ui.theme import plotly_theme
 _LEDGER = ROOT / "data" / "learning.db"
 _WEIGHTS = ROOT / "data" / "learning_weights"
 _BANNER = "Shadow mode: these outputs do not affect trading."
+_ENGINE_DB = ROOT / "data" / "engine_5057151780.db"
 _NAMES = {
     "01": "Market regime",
     "02": "Technical",
@@ -74,6 +75,7 @@ def render_research_desk(whitelist: object) -> None:
         rows = _latest(conn, symbol)
         _agent_cards(conn, rows, horizon, settings.learning.min_samples)
         _dexter_card(conn, horizon, settings.learning.min_samples)
+        _analysis_matrix(symbol)
         _reliability(conn, horizon, settings.learning.min_samples)
         _proposals(conn)
     finally:
@@ -110,10 +112,19 @@ def _latest(conn: sqlite3.Connection | None, symbol: str) -> dict[str, sqlite3.R
 def _agent_cards(conn, rows: dict, horizon: int, minimum: int) -> None:
     st.subheader("Analysis")
     columns = st.columns(2)
+    live = _live_shadow_state()
     for index, agent_id in enumerate(AGENT_IDS):
         with columns[index % 2]:
             with accent_card("research", f"agent-{agent_id}"):
                 st.text(f"{agent_id} {_NAMES.get(agent_id, 'Analysis')}")
+                if agent_id in live:
+                    info = live[agent_id]
+                    st.text(f"Running · last {info['ts']}")
+                    st.caption(
+                        f"latency {info.get('latency_ms')}ms · verdict "
+                        f"{info.get('label')} · score {info.get('score')} · "
+                        f"conf {info.get('confidence')}")
+                    continue
                 st.text(_implementation_status(agent_id))
                 st.caption(_disabled_reason(agent_id))
                 if agent_id in _DETERMINISTIC:
@@ -147,9 +158,62 @@ def _disabled_reason(agent_id: str) -> str:
     if module is None or _is_stub(module):
         return "Not built yet"
     key = _AGENT_KEYS.get(agent_id)
-    if key and not name_is_set(DEXTER_ROOT / ".env", key):
+    if key and not _key_is_set_anywhere(key):
         return f"Needs {key} (not set)"
     return "Planned: runs after the signal step (Stage 4)"
+
+
+def _key_is_set_anywhere(name: str) -> bool:
+    """True when `name` has a non-empty value in the engine .env OR the Dexter
+    env (values are never returned)."""
+    for candidate in (ROOT / ".env", DEXTER_ROOT / ".env"):
+        if candidate.is_file() and name_is_set(candidate, name):
+            return True
+    return False
+
+
+def _live_shadow_state() -> dict[str, dict]:
+    """Latest Stage-4 brain_shadow verdict per agent from the engine journal.
+
+    Returns {agent_id: {"id","ts","label","score","confidence","latency_ms"}}.
+    Empty dict when no Stage-4 shadow runs exist yet.
+    """
+    out: dict[str, dict] = {}
+    try:
+        con = sqlite3.connect(f"file:{_ENGINE_DB}?mode=ro", uri=True)
+        con.row_factory = sqlite3.Row
+        try:
+            rows = con.execute(
+                "SELECT id, ts, context_json FROM events "
+                "WHERE category='brain_shadow' AND context_json LIKE '%stage4%' "
+                "ORDER BY id DESC LIMIT 2000").fetchall()
+        except sqlite3.Error:
+            rows = []
+        con.close()
+        for r in rows:
+            try:
+                ctx = json.loads(r["context_json"])
+            except (TypeError, json.JSONDecodeError):
+                continue
+            for a in ctx.get("agents") or []:
+                aid = str(a.get("agent"))
+                if aid in out:
+                    continue
+                # Only surface a verdict for genuine successes; a fail-open N/A
+                # on one sampled scan should not overwrite a real prior label.
+                if not bool(a.get("ok")):
+                    continue
+                out[aid] = {
+                    "id": r["id"],
+                    "ts": r["ts"],
+                    "label": a.get("label"),
+                    "score": a.get("score"),
+                    "confidence": a.get("confidence"),
+                    "latency_ms": a.get("latency_ms"),
+                }
+    except (OSError, RuntimeError) as exc:
+        out["_error"] = {"ts": str(exc)}
+    return out
 
 
 def _implementation_status(agent_id: str) -> str:
@@ -404,3 +468,70 @@ def _apply_action(action: dict, version: int | None) -> None:
         return
     finally:
         conn.close()
+
+
+_PILOT_METRICS = ROOT / "data" / "stage4_multicurrency_pilot_metrics.json"
+_ANALYSIS_AGENTS = ("04", "05", "06")
+
+
+def _analysis_matrix(symbol: str) -> None:
+    """Render the Q3 pilot label distributions for agents 04/05/06, plus an
+    explicit Agent-06 data-completeness note."""
+    st.subheader("Analysis matrix · Q3 2026 pilot")
+    payload = None
+    if _PILOT_METRICS.exists():
+        try:
+            payload = json.loads(_PILOT_METRICS.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            payload = None
+    if not isinstance(payload, dict):
+        st.caption("No pilot metrics on disk yet — run the multi-currency pilot replay first.")
+        return
+    rows = []
+    for sym, runs in payload.items():
+        if not isinstance(runs, list) or not runs:
+            continue
+        labels = (runs[0] or {}).get("agent04_05_06_labels") or {}
+        for aid in _ANALYSIS_AGENTS:
+            dist = labels.get(aid) or {}
+            for label, count in dist.items():
+                rows.append({"symbol": sym, "agent": aid, "label": label,
+                             "count": int(count)})
+    if not rows:
+        st.caption("No 04/05/06 label distributions in the pilot metrics.")
+    else:
+        import pandas as _pd
+        df = _pd.DataFrame(rows)
+        for aid in _ANALYSIS_AGENTS:
+            sub = df[df["agent"] == aid]
+            if sub.empty:
+                continue
+            with st.expander(f"{aid} · {_NAMES.get(aid, 'Analysis')} label distribution"):
+                st.dataframe(sub, width="stretch", hide_index=True)
+                fig = go.Figure(go.Bar(
+                    x=sub["symbol"] + " · " + sub["label"],
+                    y=sub["count"],
+                    text=sub["count"],
+                    textposition="outside",
+                ))
+                fig.update_layout(**plotly_theme(), height=260,
+                                  xaxis_title="symbol · label", yaxis_title="scans")
+                st.plotly_chart(fig, width="stretch",
+                                config={"displayModeBar": False}, key=f"pilot_matrix_{aid}")
+    # Agent 06 completeness note reflecting ingested macro library.
+    with st.container(border=True):
+        st.markdown("**Module 06 · data completeness**")
+        _f = ROOT / "data" / "fund_fixtures"
+        if _f.is_dir() and any(_f.glob("WB__*.json")):
+            st.caption(
+                "Macro inputs are live from the World Bank fixture library: "
+                "growth, unemployment, inflation and (where published) debt/GDP "
+                "are evaluated per currency. Coverage is reported per scan; "
+                "fields not published by the source (e.g. EUR/JPY debt/GDP) are "
+                "marked missing, never defaulted to a healthy value."
+            )
+        else:
+            st.caption(
+                "Macro fixture library not present yet — run "
+                "scripts/ingest_wb_macro.py."
+            )

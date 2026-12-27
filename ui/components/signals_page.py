@@ -25,7 +25,7 @@ _TAB_STATUSES = [
 
 _SIGNAL_COLUMNS = [
     "id", "symbol", "direction", "score", "bar_ts", "ts", "decision_id",
-    "status", "strategy", "timeframe", "entry_price", "stop_loss",
+    "status", "strategy", "strategy_version", "timeframe", "entry_price", "stop_loss",
     "take_profit", "volume", "expires_at", "decided_by", "decided_at",
     "reject_reason", "is_test", "test_tag",
 ]

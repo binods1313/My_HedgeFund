@@ -8,7 +8,7 @@ import streamlit as st
 from plotly.subplots import make_subplots
 
 from data_engine import TIMEFRAME_D1, TIMEFRAME_H1, TIMEFRAME_H4, TIMEFRAME_M15, TIMEFRAME_W1
-from ui.components.data_cache import chart_data
+from ui.components.data_cache import chart_data, replay_chart_data
 from ui.indicators import (
     DEFAULT_INDICATORS,
     MAX_INDICATORS,
@@ -108,6 +108,13 @@ def render_chart(asset: str | None) -> pd.DataFrame:
                 chart_data.clear()
             result = chart_data(asset, timeframe, count, int(time.time()) // 2)
             frame = result if isinstance(result, pd.DataFrame) else pd.DataFrame()
+            if frame.empty:
+                # Live feed unavailable/empty -> fall back to ingested fixtures
+                # (e.g. replay bars) so indicators still render.
+                replay = replay_chart_data(asset, timeframe_name, count,
+                                           int(time.time()) // 2)
+                if replay is not None and isinstance(replay, pd.DataFrame):
+                    frame = replay
             _publish_closed(asset, timeframe_name, frame)
 
         pack = _pack(frame, selected, asset)

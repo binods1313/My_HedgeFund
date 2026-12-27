@@ -794,7 +794,7 @@ class LiveExecutor(Executor):
             "type": request.side,
             "price": price,
             "sl": request.sl,
-            "tp": request.tp or 0.0,
+            "tp": request.tp,
             "comment": request.comment,
             "magic": request.magic,
         }

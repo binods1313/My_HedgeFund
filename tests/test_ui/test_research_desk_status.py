@@ -45,12 +45,15 @@ def test_every_agent_card_shows_a_status_word() -> None:
     from engine.research import AGENT_IDS
 
     texts = _rendered_texts()
-    # One status word follows each "<id> <name>" header line.
+    # One status word follows each "<id> <name>" header line, unless the card
+    # is showing real live shadow state (the Stage-4 wiring journals verdicts,
+    # so a card can legitimately read "Running · last <ts>" instead of a §A5
+    # plan word).
     for index in range(len(AGENT_IDS)):
         header = texts[index * 2]
         status = texts[index * 2 + 1]
-        assert status in desk._STATUS_WORDS, (
-            f"card {header!r} shows {status!r}, not a §A5 word")
+        assert status in desk._STATUS_WORDS or status.startswith("Running · last"), (
+            f"card {header!r} shows {status!r}, not a §A5 word or live state")
 
 
 def test_deterministic_adapters_read_deterministic() -> None:

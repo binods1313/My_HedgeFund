@@ -33,6 +33,22 @@ def chart_data(asset: str, timeframe: int, count: int, _bucket: int):
 
 
 @st.cache_data(ttl=30, show_spinner=False)
+def replay_chart_data(asset: str, timeframe_name: str, count: int, _bucket: int):
+    """Historical bars from local fixtures when the live MT5 feed is empty.
+
+    Read-only (replay source); never starts the engine or connects to the
+    broker. Enables RSI/ATR/MACD to render from the 2-year ingested data.
+    """
+    from ui.replay_source import load_fixture_frame
+
+    try:
+        frame = load_fixture_frame(asset, timeframe_name, count)
+    except Exception:
+        return None
+    return frame if frame is not None and not frame.empty else None
+
+
+@st.cache_data(ttl=30, show_spinner=False)
 def daily_closes(asset: str, _bucket: int):
     """Recent D1 closes, oldest first. None when the daily feed is unavailable."""
     try:
