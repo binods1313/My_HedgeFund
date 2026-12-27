@@ -250,6 +250,8 @@ class ScanCycle:
     #: Per-symbol MT5 digits for price rounding (filled by run_with_engine).
     _symbol_digits: dict[str, int] = field(default_factory=dict)
     _gateway: Any | None = None
+    #: Shared budget gate (Vector control API). None when disabled.
+    budget_gate: Any | None = None
 
     def run_with_engine(self, engine) -> ScanOutcome:
         """Adapt the live engine. Reads the gateway once per started cycle."""
@@ -259,6 +261,16 @@ class ScanCycle:
         # signals are registered as fingerprint-bound pending trades so a
         # Telegram YES can be executed through the demo-gated path.
         self._demo_connector = getattr(engine, "demo_connector", None)
+        # Shared budget gate (Vector control API). Inert unless enabled via
+        # config (ENABLE_API_BUDGET_GATE=true); fail-closed when enabled.
+        try:
+            from engine.budget_gate import BudgetGate
+            _gate_enabled = bool(getattr(
+                getattr(engine, "config", None),
+                "enable_api_budget_gate", False))
+            self.budget_gate = BudgetGate(enabled=_gate_enabled)
+        except Exception:  # noqa: BLE001 - gate is additive safety
+            self.budget_gate = None
 
         def read_market(symbols: list[str]) -> dict:
             return engine.gateway.snapshot(symbols)
@@ -1323,6 +1335,27 @@ class ScanCycle:
                 )
                 return False
 
+            # Shared budget gate (fail-closed). Only active when the control
+            # API is enabled; otherwise evaluate() returns (True, None) and
+            # the path is unchanged.
+            gate = getattr(self, "budget_gate", None)
+            if gate is not None and getattr(gate, "enabled", False):
+                _state = gate.fetch_state()
+                _ok, _skip_code = gate.evaluate(_state)
+                if not _ok:
+                    journal.log_event(
+                        "approval", f"BUDGET_SKIP: {_skip_code}",
+                        severity="WARNING", source="scan_cycle",
+                        context={"decision_id": decision_id, "symbol": symbol,
+                                 "direction": direction, "code": _skip_code},
+                    )
+                    journal.update_signal_status(
+                        decision_id=decision_id, status="SUPERSEDED",
+                        reject_reason=f"BUDGET_SKIP: {_skip_code}",
+                        decided_by="budget_gate",
+                    )
+                    return False
+
             # Observational Time Machine: fire verdict logging in a daemon
             # thread so it NEVER delays the order path. Strictly fail-open.
             # Requires a valid stop (the TM needs both entry and stop).
@@ -1357,6 +1390,21 @@ class ScanCycle:
                 )
                 out = connector.approve_and_submit(decision_id)
                 ok = isinstance(out, dict) and out.get("status") == "executed"
+                # Shared budget gate: increment usage ONLY on a confirmed fill.
+                if ok:
+                    gate = getattr(self, "budget_gate", None)
+                    if gate is not None and getattr(gate, "enabled", False):
+                        _order_id = str(out.get("trade_id") or decision_id)
+                        ri = gate.report_trade_used(
+                            symbol=symbol, order_id=_order_id)
+                        if not ri:
+                            journal.log_event(
+                                "approval", "BUDGET_INCREMENT_FAILED",
+                                severity="WARNING", source="scan_cycle",
+                                context={"decision_id": decision_id,
+                                         "symbol": symbol,
+                                         "order_id": _order_id},
+                            )
                 # Leave PENDING as soon as the attempt concludes: the console
                 # watcher treats PENDING as needing human action, which is
                 # wrong for machine-decided trades.

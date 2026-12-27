@@ -160,6 +160,9 @@ class EngineConfig:
     #: Daily-capped like auto_execute_held. Off keeps ask-first approval.
     auto_execute_on_signal: bool = False
     auto_execute_on_signal_max_per_day: int = 10
+    #: Shared budget gate (Vector control API). Off by default; the gate is
+    #: inert unless enabled. Fail-closed when enabled.
+    enable_api_budget_gate: bool = False
     #: Observatory Kronos settings (None = disabled). Never a trade gate.
     kronos: Any = None
     #: Time Machine settings (None = disabled). Advisory pre-approval check.
@@ -335,6 +338,7 @@ def load_engine_config(root: Path | str | None = None,
         auto_execute_on_signal_max_per_day=int(
             raw.get("auto_execute_on_signal_max_per_day", 10)
         ),
+        enable_api_budget_gate=_budget_gate_enabled(),
         kronos=kronos,
         timemachine=timemachine,
         llm_crosscheck=llm_crosscheck,
@@ -403,6 +407,18 @@ def _parse_volume_caps(symbols_section: Any) -> dict[str, float]:
             )
         caps[str(key).upper()] = cap
     return caps
+
+
+def _budget_gate_enabled() -> bool:
+    """Whether the shared Vector budget gate is enabled (env flag).
+
+    Reads only a boolean toggle, never a secret. Default off.
+    """
+    from dotenv import load_dotenv
+
+    load_dotenv()
+    return os.environ.get("ENABLE_API_BUDGET_GATE", "").strip().lower() in (
+        "1", "true", "yes", "on")
 
 
 def read_mt5_credentials() -> dict[str, Any]:
